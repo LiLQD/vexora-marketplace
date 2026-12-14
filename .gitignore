@@ -28,3 +28,9 @@ go.work.sum
 
 # Agent files
 AGENTS.md
+
+.env.*
+
+!.env.example
+
+/backend/bin/
