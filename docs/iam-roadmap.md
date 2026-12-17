@@ -39,4 +39,8 @@ Feature 1 uses branch `feat/iam-registration`. `POST /api/v1/iam/registrations` 
 
 Include schema/migrations, sqlc source and generated queries, real hashing, HTTP validation, centralized errors, bounded hashing and request throttling, tests, OpenAPI, and local setup. Confirm persistence after an API restart. Make small Conventional Commits on this one branch and open one PR; never merge it.
 
-Resume by checking the actual branch/PR state and this ordered roadmap. Feature 2 is next only after feature 1 is merged and its follow-up scope is confirmed. Do not treat this roadmap as authorization to implement later features prematurely.
+Resume by checking the actual branch/PR state and this ordered roadmap. Feature 1 was merged in PR #3. Feature 2 is implemented on `feat/iam-email-verification` for review; see [its API flow and limitations](email-verification.md). Feature 3 is next only after feature 2 is merged and its follow-up scope is confirmed. Do not treat this roadmap as authorization to implement later features prematurely.
+
+## Approved feature 2 amendments
+
+32-byte random base64url tokens, SHA-256 storage, 30-minute expiry, 60-second resend cooldown, bounded per-IP/per-normalized-email limits, explicit concurrent resend invalidation, and atomic PostgreSQL consumption/activation. SMTP runs outside transactions behind EmailSender. Failed deliveries allow retries. Generic responses and timing mitigation apply. Mailpit ports are localhost-only, and curl/Postman is sufficient without a frontend. Never log raw tokens, token-containing email bodies, or SMTP credentials. Document V1 reliability limits. No queue, outbox, Redis, login, sessions, frontend, or benchmarks in this PR.

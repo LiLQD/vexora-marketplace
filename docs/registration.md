@@ -1,6 +1,6 @@
 # Registration
 
-The first approved IAM feature creates an account through the running API and persists it in PostgreSQL. See [OpenAPI](openapi.yaml) for the contract and [the approved roadmap](iam-roadmap.md) for all eight feature boundaries. Registration does not issue a session or verification email yet.
+The first approved IAM feature creates an account through the running API and persists it in PostgreSQL. See [OpenAPI](openapi.yaml) for the contract and [the approved roadmap](iam-roadmap.md) for all eight feature boundaries. Registration does not issue a session or send email automatically. Request verification through the [email verification flow](email-verification.md).
 
 ## Local development
 
@@ -37,7 +37,7 @@ docker compose --env-file .env -f deployments/docker-compose.yml exec postgres \
   sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, email, status, created_at FROM iam.users;"'
 ```
 
-Goose is pinned through backend/go.mod and used by `cmd/migrate`; no separately installed goose CLI is required. Its metadata lives at `iam.goose_db_version`. The command bootstraps the namespace before goose creates that table. `make migrate-down` destroys the last migration's tables/data and is only for disposable databases; it retains the namespace/history. Do not run it against a database whose data you need.
+Goose is pinned through backend/go.mod and used by `cmd/migrate`; no separately installed goose CLI is required. Its metadata lives at `iam.goose_db_version`. The command bootstraps the namespace before goose creates that table. `make migrate-down` reverts the latest migration and may destroy data or reset verification state; it is only for disposable databases; it retains the namespace/history. Do not run it against a database whose data you need.
 
 ## Input and security
 

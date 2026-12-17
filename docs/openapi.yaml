@@ -81,6 +81,96 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/iam/email-verifications:
+    post:
+      operationId: requestEmailVerification
+      summary: Request or resend an email verification token
+      description: >-
+        Return the same 202 body for valid email syntax regardless of account
+        existence, status, cooldown, database errors, or SMTP delivery outcome.
+        Use 32-byte random, unpadded base64url tokens; persist only SHA-256 of
+        the encoded token. Tokens expire after 30 minutes. A successful
+        reservation immediately supersedes the prior token. Cooldown is 60
+        seconds from reservation; recorded SMTP failures clear that cooldown.
+        Failures still count toward abuse limits. Requests have a two-second
+        processing budget, 500ms cleanup budget, and a random 3–3.25 second
+        response floor after body validation; network timing is not guaranteed
+        indistinguishable. Per process: 10 requests/minute/IP, 5/hour/normalized
+        email, 10000 tracked keys per limiter, and 16 in-flight padded requests.
+        Maximum body 1024 bytes; unknown/duplicate fields and trailing JSON are rejected.
+      security: []
+      parameters:
+        - in: header
+          name: X-Request-ID
+          schema: {type: string, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string, example: buyer@example.com}
+      responses:
+        '202':
+          description: Request processed generically; does not guarantee email delivery
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string, const: 'If this account is eligible, a verification email will be sent'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '503': {$ref: '#/components/responses/VerificationBusy'}
+  /api/v1/iam/email-verifications/confirm:
+    post:
+      operationId: confirmEmailVerification
+      summary: Consume a token and activate the account atomically
+      description: >-
+        Twenty attempts/minute/peer IP. Only one concurrent confirmation can
+        succeed. Invalid, expired, consumed, failed, and superseded tokens use
+        the same error response. Sending and sent tokens can confirm; a late
+        SMTP failure cannot undo completed activation. No login/session is
+        issued. Maximum body 1024 bytes; use a POST body rather than URL tokens.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{43}$'}
+      responses:
+        '200':
+          description: Email verified and account active
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string, const: Email verified}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/InvalidVerificationToken'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   headers:
     RequestID:
@@ -141,7 +231,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Throttled:
-      description: 'rate_limited: peer IP or bounded client table capacity reached'
+      description: 'rate_limited: peer IP, email quota, or bounded client table capacity reached'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
@@ -160,6 +250,28 @@ components:
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    VerificationTooLarge:
+      description: 'body_too_large: exceeds 1024 bytes'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    VerificationBusy:
+      description: 'verification_busy: in-flight request capacity reached'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    InvalidVerificationToken:
+      description: 'invalid_verification_token: invalid, expired, consumed, failed, or superseded token'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
