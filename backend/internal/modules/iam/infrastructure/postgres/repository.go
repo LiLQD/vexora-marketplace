@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"time"
 
@@ -28,7 +29,8 @@ func (r *Repository) Create(ctx context.Context, email, passwordHash string) (do
 		}
 		var connection *pgconn.ConnectError
 		var network net.Error
-		unavailable := errors.Is(err, context.DeadlineExceeded) || errors.As(err, &connection) || errors.As(err, &network)
+		unavailable := errors.Is(err, context.DeadlineExceeded) || errors.As(err, &connection) || errors.As(err, &network) ||
+			errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || pgconn.SafeToRetry(err)
 		if errors.As(err, &pg) {
 			unavailable = unavailable || len(pg.Code) >= 2 && pg.Code[:2] == "08" || pg.Code == "57P01" || pg.Code == "57P02" || pg.Code == "57P03"
 		}

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/LiLQD/vexora-marketplace/backend/internal/modules/iam/infrastructure/postgres"
 	"github.com/LiLQD/vexora-marketplace/backend/internal/modules/iam/infrastructure/postgres/testdb"
@@ -80,6 +81,28 @@ func TestRepositoryAndMigrations(t *testing.T) {
 	var count int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM iam.users WHERE email='race@example.com'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("rows=%d err=%v", count, err)
+	}
+	// A blocked insert must respect its deadline and never persist a user.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "LOCK TABLE iam.users IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	deadline, cancelDeadline := context.WithTimeout(ctx, 50*time.Millisecond)
+	_, err = repo.Create(deadline, "timeout@example.com", "hash")
+	cancelDeadline()
+	var unavailable *apperror.Error
+	if !errors.As(err, &unavailable) || unavailable.Kind != "unavailable" || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("deadline mapping lost: %v", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM iam.users WHERE email='timeout@example.com'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("timed-out insert persisted: rows=%d err=%v", count, err)
 	}
 	// Re-running Up is idempotent and retains existing rows.
 	reopened, closeAgain, err := postgres.Migrations(ctx, url)
