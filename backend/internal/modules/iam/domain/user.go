@@ -25,7 +25,7 @@ type PasswordHasher interface {
 // ValidateRegistration defines the supported email identity and password policy.
 // Password bytes are never trimmed or normalized.
 func ValidateRegistration(email, password string) (string, map[string]string) {
-	email = strings.ToLower(strings.TrimSpace(email))
+	email, _ = NormalizeEmail(email)
 	fields := make(map[string]string)
 	if !validEmail(email) {
 		fields["email"] = "must be a conventional ASCII email address of at most 254 bytes"
