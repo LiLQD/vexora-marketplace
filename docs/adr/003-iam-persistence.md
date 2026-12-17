@@ -8,7 +8,7 @@ Registration must survive API restarts, enforce concurrent email uniqueness, and
 
 ## Decision
 
-Use the module-owned `iam` schema, pgx/v5 pooling, sqlc-generated queries, and goose SQL migrations. Keep migrations and queries under the IAM PostgreSQL adapter. Run migrations explicitly before starting the API, using an IAM-specific migration history table. Pin sqlc and goose tool versions. Use Compose PostgreSQL locally and testcontainers-go PostgreSQL for tests.
+Use the module-owned `iam` schema, pgx/v5 pooling, sqlc-generated queries, and goose SQL migrations. Keep migrations and queries under the IAM PostgreSQL adapter. Run migrations explicitly before starting the API, using `iam.goose_db_version` for migration history. The migration command bootstraps the IAM namespace before goose creates its history table; down migrations retain this namespace and history. Pin sqlc and goose tool versions. Use Compose PostgreSQL locally and testcontainers-go PostgreSQL for tests.
 
 PostgreSQL generates UUID v4 IDs and timestamps at insertion. A named unique constraint on canonical email is the concurrency authority. A single registration insert is atomic without an application-managed transaction. Map database records/errors inside the adapter.
 
