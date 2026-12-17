@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -50,7 +51,7 @@ func (h *Handler) registerUser(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	input, err := decodeRegistration(body)
+	input, err := decodeObject(body, "email", "password")
 	if err != nil {
 		fail(&apperror.Error{Kind: "bad_request", Code: "invalid_json", Message: "Expected one JSON object with string email and password fields"})
 		return
@@ -69,7 +70,7 @@ func (h *Handler) registerUser(w http.ResponseWriter, r *http.Request) {
 }
 
 // Token decoding also rejects duplicate keys, null values, unknown fields, and trailing data.
-func decodeRegistration(body []byte) (map[string]string, error) {
+func decodeObject(body []byte, allowed ...string) (map[string]string, error) {
 	if !utf8.Valid(body) {
 		return nil, errors.New("invalid UTF-8")
 	}
@@ -85,7 +86,7 @@ func decodeRegistration(body []byte) (map[string]string, error) {
 			return nil, err
 		}
 		key, ok := token.(string)
-		if !ok || (key != "email" && key != "password") {
+		if !ok || !slices.Contains(allowed, key) {
 			return nil, errors.New("unknown field")
 		}
 		if _, ok := input[key]; ok {

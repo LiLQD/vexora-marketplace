@@ -2,14 +2,14 @@
 
 Multi-vendor marketplace planned as a Go modular monolith with Hexagonal architecture.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration is available through HTTP with PostgreSQL persistence.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration and email verification are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
 
 ## Prerequisites
 
 - Go 1.27.5 (matches the installed toolchain used to initialize this module)
 - Docker Engine and Docker Compose with `up --wait` support
 - Make
-- Available localhost ports 5432 (Postgres) and 6379 (Redis)
+- Available localhost ports 5432 (Postgres), 6379 (Redis), 1025 (Mailpit SMTP), and 8025 (Mailpit UI)
 
 ## Local setup
 
@@ -81,6 +81,7 @@ Makefile
 
 - [Approved eight-feature roadmap](docs/iam-roadmap.md)
 - [Registration setup, security decisions, and tests](docs/registration.md)
+- [Email verification with curl and Mailpit](docs/email-verification.md)
 - [OpenAPI contract](docs/openapi.yaml)
 
 ## Architecture decisions
@@ -89,9 +90,11 @@ Makefile
 - [UUID identifiers and UTC timestamps](docs/adr/002-uuid-and-utc.md)
 - [IAM persistence and migrations](docs/adr/003-iam-persistence.md)
 - [Registration credentials and email identity](docs/adr/004-registration-credentials.md)
+- [Verification transactions and delivery semantics](docs/adr/005-email-verification.md)
 
 ## Evolution log
 
 - PR 1: repository skeleton, local Postgres and Redis, and foundational ADRs.
 - API foundation: environment configuration, JSON request logs, request IDs, liveness, and graceful shutdown.
 - IAM registration: complete HTTP-to-PostgreSQL feature with goose, sqlc, Argon2id, and isolated integration tests. Benchmarks deferred until IAM completion.
+- IAM email verification: atomic token consumption and activation, bounded resend/abuse controls, SMTP behind a port, and local Mailpit flow.

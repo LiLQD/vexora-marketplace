@@ -15,9 +15,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Repository struct{ queries *sqlc.Queries }
+type Repository struct {
+	queries *sqlc.Queries
+	pool    *pgxpool.Pool
+}
 
-func New(pool *pgxpool.Pool) *Repository { return &Repository{queries: sqlc.New(pool)} }
+func New(pool *pgxpool.Pool) *Repository { return &Repository{queries: sqlc.New(pool), pool: pool} }
 func (r *Repository) Create(ctx context.Context, email, passwordHash string) (domain.User, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

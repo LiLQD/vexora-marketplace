@@ -8,6 +8,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type IamEmailVerification struct {
+	UserID        pgtype.UUID
+	TokenHash     []byte
+	CreatedAt     pgtype.Timestamptz
+	ExpiresAt     pgtype.Timestamptz
+	ConsumedAt    pgtype.Timestamptz
+	DeliveryState string
+}
+
 type IamUser struct {
 	ID              pgtype.UUID
 	Email           string

@@ -23,7 +23,7 @@ func TestRepositoryAndMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeDB()
-	if _, err := p.Down(ctx); err != nil {
+	if _, err := p.DownTo(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
 	var absent bool
