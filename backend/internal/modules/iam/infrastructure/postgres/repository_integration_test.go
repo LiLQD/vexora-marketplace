@@ -32,7 +32,7 @@ func TestRepositoryAndMigrations(t *testing.T) {
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// Use a fresh pool/repository after DDL to avoid cached statements from old table OIDs.
+	// Construct the repository after the migration cycle.
 	repo := postgres.New(pool)
 	user, err := repo.Create(ctx, "persist@example.com", "encoded-hash")
 	if err != nil || len(user.ID) != 36 || user.Email != "persist@example.com" || user.Status != "pending_verification" || user.CreatedAt.IsZero() {
@@ -81,7 +81,7 @@ func TestRepositoryAndMigrations(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM iam.users WHERE email='race@example.com'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("rows=%d err=%v", count, err)
 	}
-	// Reopening the database adapter retains rows, independently of API process lifetime.
+	// Re-running Up is idempotent and retains existing rows.
 	reopened, closeAgain, err := postgres.Migrations(ctx, url)
 	if err != nil {
 		t.Fatal(err)
