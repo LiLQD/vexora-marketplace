@@ -90,7 +90,7 @@ func (s *SMTP) SendVerification(ctx context.Context, email, token string) error 
 	if err != nil {
 		return fmt.Errorf("SMTP data rejected")
 	}
-	message := "From: " + s.config.From + "\r\nTo: " + email + "\r\nSubject: Verify your Vexora email\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nYour verification token (valid for 30 minutes):\r\n" + token + "\r\n\r\nSubmit it as the token field in POST /api/v1/iam/email-verifications/confirm.\r\nOnly the most recently requested token is valid.\r\n"
+	message := "From: " + s.config.From + "\r\nTo: " + email + "\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\nSubject: Verify your Vexora email\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nYour verification token (valid for 30 minutes):\r\n" + token + "\r\n\r\nSubmit it as the token field in POST /api/v1/iam/email-verifications/confirm.\r\nOnly the most recently requested token is valid.\r\nIf you did not register this account, ignore this email.\r\n"
 	if _, err := io.WriteString(writer, message); err != nil {
 		_ = writer.Close()
 		return fmt.Errorf("SMTP message write failed")
