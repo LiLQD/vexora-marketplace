@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a Go modular monolith with Hexagonal architecture.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. Business modules have not been implemented yet.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration is available through HTTP with PostgreSQL persistence.
 
 ## Prerequisites
 
@@ -22,7 +22,7 @@ Postgres and Redis publish ports only on `127.0.0.1`. Images use full patch vers
 
 ```sh
 make test   # Run Go tests
-make run    # Start the API at 127.0.0.1:8080
+make run    # Start API after exporting DATABASE_URL and applying migrations
 make down   # Stop services; preserve named volumes
 ```
 
@@ -30,7 +30,7 @@ Compose loads the root `.env` explicitly. Postgres data and Redis append-only da
 
 ## API
 
-The API can run without Postgres or Redis. Start it with `make run`, then check liveness:
+Follow [registration setup](docs/registration.md) to configure PostgreSQL and run migrations, then start the API with `make run`. Redis is not used by IAM. Check process liveness:
 
 ```sh
 curl -i -H 'X-Request-ID: local-check' http://127.0.0.1:8080/healthz
@@ -43,10 +43,13 @@ curl -i -H 'X-Request-ID: local-check' http://127.0.0.1:8080/healthz
 | `HTTP_ADDR` | `127.0.0.1:8080` | Listen address with numeric port (1–65535) |
 | `LOG_LEVEL` | `INFO` | Standard slog level, such as DEBUG, INFO, WARN, ERROR |
 | `SHUTDOWN_TIMEOUT` | `10s` | Positive Go duration for draining active requests |
+| `DATABASE_URL` | required | PostgreSQL connection URI; local example in `.env.example` |
+| `DATABASE_MAX_CONNS` | `10` | Connection pool maximum, 1–100 |
 
 API configuration comes from exported environment variables; `make run` does not load `.env`. For example:
 
 ```sh
+# DATABASE_URL must already be exported (see registration setup).
 HTTP_ADDR=127.0.0.1:9000 LOG_LEVEL=DEBUG SHUTDOWN_TIMEOUT=5s make run
 ```
 
@@ -66,18 +69,29 @@ go build -o bin/api ./cmd/api
 backend/
   go.mod
   cmd/api/main.go
-  internal/shared/    # configuration, correlation IDs, logging, HTTP server
+  cmd/migrate/        # explicit goose migrations
+  internal/modules/iam/  # complete registration vertical slice
+  internal/shared/    # configuration, database pool, logging, HTTP, errors
 deployments/docker-compose.yml
 docs/adr/
 Makefile
 ```
 
+## IAM
+
+- [Approved eight-feature roadmap](docs/iam-roadmap.md)
+- [Registration setup, security decisions, and tests](docs/registration.md)
+- [OpenAPI contract](docs/openapi.yaml)
+
 ## Architecture decisions
 
 - [Money as int64 in VND](docs/adr/001-money-as-int64.md)
 - [UUID identifiers and UTC timestamps](docs/adr/002-uuid-and-utc.md)
+- [IAM persistence and migrations](docs/adr/003-iam-persistence.md)
+- [Registration credentials and email identity](docs/adr/004-registration-credentials.md)
 
 ## Evolution log
 
 - PR 1: repository skeleton, local Postgres and Redis, and foundational ADRs.
 - API foundation: environment configuration, JSON request logs, request IDs, liveness, and graceful shutdown.
+- IAM registration: complete HTTP-to-PostgreSQL feature with goose, sqlc, Argon2id, and isolated integration tests. Benchmarks deferred until IAM completion.

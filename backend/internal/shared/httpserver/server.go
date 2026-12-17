@@ -12,21 +12,24 @@ import (
 	"github.com/LiLQD/vexora-marketplace/backend/internal/shared/correlation"
 )
 
-func NewHandler(log *slog.Logger) http.Handler {
+func NewHandler(log *slog.Logger, routes ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
 	})
+	for _, register := range routes {
+		register(mux)
+	}
 	return correlation.Middleware(accessLog(log, mux))
 }
 
-func Run(ctx context.Context, addr string, shutdownTimeout time.Duration, log *slog.Logger) error {
+func Run(ctx context.Context, addr string, shutdownTimeout time.Duration, log *slog.Logger, handler http.Handler) error {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	return serve(ctx, listener, shutdownTimeout, log, NewHandler(log))
+	return serve(ctx, listener, shutdownTimeout, log, handler)
 }
 
 func serve(ctx context.Context, listener net.Listener, shutdownTimeout time.Duration, log *slog.Logger, handler http.Handler) error {

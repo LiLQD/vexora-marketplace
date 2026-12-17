@@ -1,0 +1,165 @@
+openapi: 3.1.0
+info:
+  title: Vexora API
+  version: 0.1.0
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /healthz:
+    get:
+      operationId: health
+      summary: Process liveness; does not check database readiness
+      responses:
+        '200':
+          description: Process is serving HTTP
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, const: ok}
+  /api/v1/iam/registrations:
+    post:
+      operationId: registerUser
+      summary: Create a pending-verification account in PostgreSQL
+      description: >-
+        No session or email is issued. Email is trimmed and lowercased;
+        conventional ASCII addresses only. An existing email returns 409,
+        intentionally revealing account existence. Maximum body size is 4096
+        bytes. Unknown or duplicate fields, null values, invalid UTF-8, and
+        trailing JSON are rejected. Five attempts per minute per peer IP;
+        forwarding headers are ignored. Two simultaneous hashes per process.
+      security: []
+      parameters:
+        - in: header
+          name: X-Request-ID
+          schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_.-]+$'}
+          description: Invalid or absent values are replaced with a UUID v4.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  description: Canonical value is at most 254 ASCII bytes; local part at most 64 bytes.
+                  example: buyer@example.com
+                password:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  minLength: 15
+                  maxLength: 128
+                  description: Unicode characters; never trimmed, normalized, or truncated. Common-password blocklist applies.
+                  example: a sufficiently long passphrase
+      responses:
+        '201':
+          description: Account persisted
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, email, status, created_at]
+                properties:
+                  id: {type: string, format: uuid}
+                  email: {type: string, format: email}
+                  status: {type: string, const: pending_verification}
+                  created_at: {type: string, format: date-time, description: UTC timestamp}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '409': {$ref: '#/components/responses/EmailExists'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  headers:
+    RequestID:
+      description: Matches the request context and contextual logs
+      schema: {type: string}
+    RetryAfter:
+      description: Suggested retry delay in seconds
+      schema: {type: string, example: '60'}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            request_id: {type: string}
+            fields:
+              type: object
+              additionalProperties: {type: string}
+  responses:
+    InvalidJSON:
+      description: 'invalid_json: malformed or unsupported JSON object'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    EmailExists:
+      description: 'email_exists: canonical email already registered'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    TooLarge:
+      description: 'body_too_large: exceeds 4096 bytes'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    MediaType:
+      description: 'unsupported_media_type: application/json required'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Validation:
+      description: 'validation_failed: field errors, including common passwords'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Throttled:
+      description: 'rate_limited: peer IP or bounded client table capacity reached'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Internal:
+      description: 'internal_error: internal details withheld'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: 'registration_busy, database_unavailable, or request_unavailable: retry later'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}

@@ -1,0 +1,10 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/modules/iam/infrastructure/postgres/migrations
+    queries: internal/modules/iam/infrastructure/postgres/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/modules/iam/infrastructure/postgres/sqlc
+        sql_package: pgx/v5
