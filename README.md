@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a Go modular monolith with Hexagonal architecture.
 
-This PR establishes the repository skeleton and local infrastructure. The API entrypoint is empty and exits immediately.
+The repository includes local infrastructure and a runnable HTTP API foundation. Business modules have not been implemented yet.
 
 ## Prerequisites
 
@@ -21,12 +21,44 @@ make up
 Postgres and Redis publish ports only on `127.0.0.1`. Images use full patch version tags. If a port is occupied, startup reports an error; free the port or explicitly edit `.env` before retrying. The example credentials are for local development only.
 
 ```sh
-make test   # Go package checks; no tests exist yet
-make run    # Empty API entrypoint; exits immediately
+make test   # Run Go tests
+make run    # Start the API at 127.0.0.1:8080
 make down   # Stop services; preserve named volumes
 ```
 
 Compose loads the root `.env` explicitly. Postgres data and Redis append-only data persist in named volumes across restarts. Changes to Postgres initialization credentials do not reconfigure an existing database volume.
+
+## API
+
+The API can run without Postgres or Redis. Start it with `make run`, then check liveness:
+
+```sh
+curl -i -H 'X-Request-ID: local-check' http://127.0.0.1:8080/healthz
+```
+
+`GET /healthz` returns HTTP 200 with `{"status":"ok"}`. It reports process liveness; it does not check database or Redis readiness. Unknown routes return 404 and unsupported health methods return 405. `HEAD /healthz` is also supported.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `HTTP_ADDR` | `127.0.0.1:8080` | Listen address with numeric port (1–65535) |
+| `LOG_LEVEL` | `INFO` | Standard slog level, such as DEBUG, INFO, WARN, ERROR |
+| `SHUTDOWN_TIMEOUT` | `10s` | Positive Go duration for draining active requests |
+
+API configuration comes from exported environment variables; `make run` does not load `.env`. For example:
+
+```sh
+HTTP_ADDR=127.0.0.1:9000 LOG_LEVEL=DEBUG SHUTDOWN_TIMEOUT=5s make run
+```
+
+Logs are JSON with UTC timestamps. Requests include method, path, status, duration (nanoseconds), and a `request_id` taken from context. The API preserves incoming `X-Request-ID` values of 1–128 ASCII letters, digits, dots, underscores, or hyphens; absent or invalid values get a UUID v4. The same ID is returned in the response header. Future request-scoped code must pass the request context to logging calls to retain it.
+
+The server limits header reads to 5 seconds, full reads and writes to 15 seconds, and idle connections to 60 seconds. On SIGINT or SIGTERM, it stops accepting connections and drains active requests within `SHUTDOWN_TIMEOUT`, then force-closes remaining connections and exits with an error if the deadline expires. To send signals directly to the API process:
+
+```sh
+cd backend
+go build -o bin/api ./cmd/api
+./bin/api
+```
 
 ## Layout
 
@@ -34,6 +66,7 @@ Compose loads the root `.env` explicitly. Postgres data and Redis append-only da
 backend/
   go.mod
   cmd/api/main.go
+  internal/shared/    # configuration, correlation IDs, logging, HTTP server
 deployments/docker-compose.yml
 docs/adr/
 Makefile
@@ -47,3 +80,4 @@ Makefile
 ## Evolution log
 
 - PR 1: repository skeleton, local Postgres and Redis, and foundational ADRs.
+- API foundation: environment configuration, JSON request logs, request IDs, liveness, and graceful shutdown.
