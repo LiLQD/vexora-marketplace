@@ -1,0 +1,42 @@
+# Approved IAM roadmap
+
+Approved by the owner on 2026-12-17. Each row is one complete vertical feature, one branch, and one PR. Keep all eight features in this order. Each PR includes its required domain, application, persistence, delivery, documentation, unit, integration, concurrency, and race-condition tests. Do not split PRs by architectural layer.
+
+All endpoint paths below are relative to `/api/v1/iam`.
+
+| Order | Feature | Endpoints | Dependencies |
+| --- | --- | --- | --- |
+| 1 | Registration | `POST /registrations` | API foundation |
+| 2 | Email verification and delivery | `POST /email-verifications`, `POST /email-verifications/confirm` | Registration |
+| 3 | Authentication and current identity | `POST /sessions`, `GET /me`, `DELETE /sessions/current` | Registration and verified email |
+| 4 | Password change and recovery | `PUT /me/password`, `POST /password-resets`, `POST /password-resets/confirm` | Authentication and email delivery |
+| 5 | Profile and email changes | `PATCH /me`, `POST /me/email-changes`, `POST /me/email-changes/confirm` | Authentication and verification |
+| 6 | Session management | `GET /me/sessions`, `DELETE /me/sessions/{id}`, `DELETE /me/sessions` | Authentication |
+| 7 | Platform roles | `PUT /admin/users/{id}/roles`, initial-admin CLI | Authentication |
+| 8 | Account lifecycle | `POST /me/deactivation`, `PUT /admin/users/{id}/status` | Authentication and authorization |
+
+## Architecture and boundaries
+
+- Go modular monolith with Hexagonal module folders. Domain is stdlib only; application consumes domain ports. IAM owns the `iam` PostgreSQL schema. Other modules use internal DTO interfaces, without cross-module SQL or foreign keys.
+- pgx/v5 and sqlc for PostgreSQL adapters; goose for explicit, versioned migrations. Use the existing Compose PostgreSQL for development and isolated testcontainers-go PostgreSQL containers for integration tests.
+- PostgreSQL-backed opaque sessions. Store only hashed session secrets. Production browser cookies are Secure, HttpOnly, SameSite=Lax; protect state changes against CSRF. Implement this with feature 3, not registration.
+- Argon2id password hashes with independent cryptographic salts and encoded algorithm parameters. Baseline: 19 MiB, two iterations, one lane. Passwords: 15–128 Unicode characters, no trimming or composition rules, versioned common-password blocklist.
+- Canonical email: surrounding whitespace removed, entire ASCII address lowercased, no provider-specific transformations. Database uniqueness is authoritative. Registration returns 409 for an existing email, intentionally exposing account existence; recovery requests use generic responses.
+- UUID identifiers, UTC timestamps, request IDs carried through context and logs. Never log passwords, hashes, session secrets, or verification/recovery tokens.
+- Single-use expiring verification/recovery tokens stored hashed and consumed atomically. Credential recovery revokes sessions; suspension blocks authentication immediately.
+- Platform user/admin authorization belongs to IAM; storefront ownership and seller approval belong to vendor. Ordinary registrations cannot request privileges.
+- Do not add Redis without a concrete requirement. No JWT, Kafka, distributed locking, OAuth, MFA, external identity provider, or frontend work is included in this approved scope.
+- Defer k6 and all performance measurements until all eight IAM features are complete. This owner instruction overrides the general per-change benchmarking instruction in AGENTS.md.
+- ADRs cover meaningful decisions, not every implementation detail.
+
+## Eventual data model
+
+Create each table only with its feature: `iam.users`, `iam.email_verifications`, `iam.sessions`, `iam.password_resets`, `iam.email_changes`, `iam.user_roles`, `iam.audit_events`. Foreign keys are permitted within IAM only. User profile fields and lifecycle states evolve through later migrations.
+
+## Registration acceptance and resumption
+
+Feature 1 uses branch `feat/iam-registration`. `POST /api/v1/iam/registrations` must create a `pending_verification` account in PostgreSQL through the running API, returning only ID, canonical email, status, and UTC creation time. No email, session, login, privileged role assignment, or later IAM endpoint is added yet.
+
+Include schema/migrations, sqlc source and generated queries, real hashing, HTTP validation, centralized errors, bounded hashing and request throttling, tests, OpenAPI, and local setup. Confirm persistence after an API restart. Make small Conventional Commits on this one branch and open one PR; never merge it.
+
+Resume by checking the actual branch/PR state and this ordered roadmap. Feature 2 is next only after feature 1 is merged and its follow-up scope is confirmed. Do not treat this roadmap as authorization to implement later features prematurely.
