@@ -5,7 +5,8 @@ import {
   translateDatabaseError,
 } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
-import type { TokenDigest, VerificationRepository } from '../../domain/verification.js';
+import type { TokenDigest } from '../../domain/token.js';
+import type { VerificationRepository } from '../../domain/verification.js';
 import { emailVerifications, users } from './schema.js';
 
 // Database time only, so every API process agrees. statement_timestamp() is the

@@ -1,6 +1,7 @@
 import { AppError } from '../../../shared/errors/app-error.js';
 import { type PasswordHasher, passwordProblem } from '../domain/password.js';
-import { verificationDigest, type VerificationRepository } from '../domain/verification.js';
+import { tokenDigest } from '../domain/token.js';
+import type { VerificationRepository } from '../domain/verification.js';
 
 export class ConfirmVerification {
   constructor(
@@ -16,7 +17,7 @@ export class ConfirmVerification {
         fields: { password: problem },
       });
     }
-    const digest = verificationDigest(token);
+    const digest = tokenDigest(token);
     // Checked before hashing, so made-up tokens cannot trigger expensive work.
     if (!digest || !(await this.verifications.isUsable(digest, signal))) throw invalidToken();
     // Hashed before the transaction, so no lock is held meanwhile.

@@ -8,6 +8,11 @@ export type User = {
 
 export interface UserRepository {
   create(email: string): Promise<User>;
+  /** The hash is null until the email is verified. */
+  findByEmail(
+    email: string,
+    signal: AbortSignal,
+  ): Promise<{ user: User; passwordHash: string | null } | undefined>;
 }
 
 export function normalizeEmail(email: string): string {

@@ -15,6 +15,13 @@ describe('RateLimiter', () => {
     exhaust(limiter, 'a', 1000);
   });
 
+  it('forgets a key that is reset', () => {
+    const limiter = new RateLimiter(5, 1000);
+    exhaust(limiter, 'a', 0);
+    limiter.reset('a');
+    exhaust(limiter, 'a', 0);
+  });
+
   it('evicts only the oldest window when full', () => {
     const limiter = new RateLimiter(5, 60_000);
     exhaust(limiter, 'oldest', 0);

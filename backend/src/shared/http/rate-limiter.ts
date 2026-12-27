@@ -32,4 +32,9 @@ export class RateLimiter {
     this.windows.set(key, { start: now, count: 1 });
     return true;
   }
+
+  /** Forgets earlier attempts. */
+  reset(key: string): void {
+    this.windows.delete(key);
+  }
 }

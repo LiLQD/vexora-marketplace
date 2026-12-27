@@ -11,7 +11,7 @@ import { Database } from '../../shared/database/database.js';
 import { migrateUp } from '../../shared/database/migrate.js';
 import { createLogger } from '../../shared/logging/logger.js';
 import { RequestVerification } from './application/request-verification.js';
-import { newVerificationToken, type TokenDigest } from './domain/verification.js';
+import { newToken, type TokenDigest } from './domain/token.js';
 import { PostgresUserRepository } from './infrastructure/postgres/postgres-user.repository.js';
 import { PostgresVerificationRepository } from './infrastructure/postgres/postgres-verification.repository.js';
 
@@ -46,7 +46,7 @@ const confirm = (digest: TokenDigest, hash = 'encoded-hash') =>
   verifications.confirm(digest, hash, soon());
 
 async function reserve(email: string): Promise<TokenDigest | undefined> {
-  const { digest } = newVerificationToken();
+  const { digest } = newToken();
   return (await verifications.reserve(email, digest, soon())) ? digest : undefined;
 }
 async function issue(email: string): Promise<TokenDigest> {
@@ -96,7 +96,7 @@ describe('verification with PostgreSQL', () => {
     expect(await row('once@example.com')).toMatchObject({ password_hash: 'encoded-hash' });
     expect(await reserve('once@example.com')).toBeUndefined();
     expect(await reserve('unknown@example.com')).toBeUndefined();
-    expect(await confirm(newVerificationToken().digest)).toBe(false);
+    expect(await confirm(newToken().digest)).toBe(false);
   });
 
   it('expires tokens after 30 minutes', async () => {
@@ -180,7 +180,7 @@ describe('verification with PostgreSQL', () => {
 
   it('saves nothing and logs no credentials when activation fails', async () => {
     await newUser('rollback@example.com');
-    const { token, digest } = newVerificationToken();
+    const { token, digest } = newToken();
     expect(await verifications.reserve('rollback@example.com', digest, soon())).toBe(true);
     await app.listen(0, '127.0.0.1');
     const { port } = app.getHttpServer().address() as AddressInfo;
@@ -239,11 +239,7 @@ describe('verification with PostgreSQL', () => {
     const start = performance.now();
     const attempts = await Promise.allSettled(
       Array.from({ length: 8 }, () =>
-        verifications.reserve(
-          'blocked@example.com',
-          newVerificationToken().digest,
-          AbortSignal.timeout(300),
-        ),
+        verifications.reserve('blocked@example.com', newToken().digest, AbortSignal.timeout(300)),
       ),
     );
     expect(performance.now() - start).toBeLessThan(1_500);

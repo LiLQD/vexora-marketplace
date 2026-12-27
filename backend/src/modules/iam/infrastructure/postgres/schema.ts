@@ -27,3 +27,15 @@ export const emailVerifications = iam.table('email_verifications', {
   consumedAt: instant('consumed_at'),
   deliveryState: text('delivery_state', { enum: ['sending', 'sent', 'failed'] }).notNull(),
 });
+
+export const sessions = iam.table('sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  secretHash: bytea('secret_hash').notNull().unique(),
+  createdAt: instant('created_at').notNull(),
+  lastUsedAt: instant('last_used_at').notNull(),
+  /** The absolute limit; the idle limit is counted from lastUsedAt. */
+  expiresAt: instant('expires_at').notNull(),
+});

@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PasswordHasher } from '../domain/password.js';
-import {
-  newVerificationToken,
-  verificationDigest,
-  type VerificationRepository,
-  type VerificationSender,
-} from '../domain/verification.js';
+import { newToken, tokenDigest } from '../domain/token.js';
+import type { VerificationRepository, VerificationSender } from '../domain/verification.js';
 import { ConfirmVerification } from './confirm-verification.js';
 import { RequestVerification } from './request-verification.js';
 
@@ -14,6 +10,7 @@ const finishDelivery = vi.fn<VerificationRepository['finishDelivery']>();
 const isUsable = vi.fn<VerificationRepository['isUsable']>();
 const confirm = vi.fn<VerificationRepository['confirm']>();
 const hash = vi.fn<PasswordHasher['hash']>();
+const verify = vi.fn<PasswordHasher['verify']>();
 const send = vi.fn<VerificationSender['send']>();
 const verifications = { reserve, finishDelivery, isUsable, confirm };
 const { signal } = new AbortController();
@@ -37,7 +34,7 @@ describe('RequestVerification', () => {
     const [email, digest] = reserve.mock.calls[0]!;
     const token = send.mock.calls[0]![1];
     expect(email).toBe('buyer@example.com');
-    expect(verificationDigest(token)).toEqual(digest);
+    expect(tokenDigest(token)).toEqual(digest);
     expect(send).toHaveBeenCalledExactlyOnceWith('buyer@example.com', token, signal);
     expect(finishDelivery).toHaveBeenCalledExactlyOnceWith(digest, true, expect.any(AbortSignal));
   });
@@ -83,12 +80,12 @@ describe('RequestVerification', () => {
 
 describe('ConfirmVerification', () => {
   const PASSWORD = '  a unique long passphrase  ';
-  const useCase = new ConfirmVerification(verifications, { hash });
+  const useCase = new ConfirmVerification(verifications, { hash, verify });
   const execute = (token: string, password = PASSWORD) => useCase.execute(token, password, signal);
   const invalidToken = { kind: 'validation', code: 'invalid_verification_token' };
 
   it('confirms with the hash of the exact password', async () => {
-    const { token, digest } = newVerificationToken();
+    const { token, digest } = newToken();
     await execute(token);
     expect(isUsable).toHaveBeenCalledExactlyOnceWith(digest, signal);
     expect(hash).toHaveBeenCalledExactlyOnceWith(PASSWORD);
@@ -98,7 +95,7 @@ describe('ConfirmVerification', () => {
   it.each(['short', 'passwordpassword'])(
     'refuses the password %j without a lookup',
     async (bad) => {
-      await expect(execute(newVerificationToken().token, bad)).rejects.toMatchObject({
+      await expect(execute(newToken().token, bad)).rejects.toMatchObject({
         code: 'validation_failed',
         fields: { password: expect.any(String) },
       });
@@ -111,26 +108,26 @@ describe('ConfirmVerification', () => {
     await expect(execute('invalid')).rejects.toMatchObject(invalidToken);
     expect(isUsable).not.toHaveBeenCalled();
     isUsable.mockResolvedValue(false);
-    await expect(execute(newVerificationToken().token)).rejects.toMatchObject(invalidToken);
+    await expect(execute(newToken().token)).rejects.toMatchObject(invalidToken);
     expect(hash).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
   });
 
   it('gives the same error when the token is taken while hashing', async () => {
     confirm.mockResolvedValue(false);
-    await expect(execute(newVerificationToken().token)).rejects.toMatchObject(invalidToken);
+    await expect(execute(newToken().token)).rejects.toMatchObject(invalidToken);
   });
 
   it('leaves the token unused when hashing fails', async () => {
     const failure = new Error('busy');
     hash.mockRejectedValue(failure);
-    await expect(execute(newVerificationToken().token)).rejects.toBe(failure);
+    await expect(execute(newToken().token)).rejects.toBe(failure);
     expect(confirm).not.toHaveBeenCalled();
   });
 
   it('passes storage failures through', async () => {
     const failure = new Error('storage failed');
     confirm.mockRejectedValue(failure);
-    await expect(execute(newVerificationToken().token)).rejects.toBe(failure);
+    await expect(execute(newToken().token)).rejects.toBe(failure);
   });
 });

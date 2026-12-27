@@ -1,6 +1,8 @@
 export type ErrorKind =
   | 'bad_request'
   | 'validation'
+  | 'unauthenticated'
+  | 'forbidden'
   | 'conflict'
   | 'too_large'
   | 'media_type'
