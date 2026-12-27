@@ -13,7 +13,7 @@ export class AppModule {
       imports: [
         FoundationModule.forRoot(logger),
         DatabaseModule.forRoot(config.database, logger),
-        IamModule,
+        IamModule.forRoot(config.smtp),
       ],
     };
   }
