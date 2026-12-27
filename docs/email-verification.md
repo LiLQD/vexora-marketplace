@@ -85,9 +85,11 @@ The account is `active`, with a verification timestamp. This persists across API
 
 ## Abuse controls and timing
 
-Verification requests allow 10 attempts/minute/peer IP and 5/hour/normalized email. Confirmation allows 20 attempts/minute/peer IP. Each limiter tracks at most 10,000 keys; expired entries are reclaimed at capacity. Email keys are hashed in limiter memory. Forwarded headers are ignored. Limits are per process and reset on restart; a reverse proxy shares its peer IP until a trusted-proxy policy is explicitly added. Because requests are unauthenticated, an attacker can exhaust an email address's local request quota and temporarily suppress legitimate resends.
+Verification requests allow 10 attempts/minute/peer IP and 5/hour/normalized email. Confirmation allows 20 attempts/minute/peer IP. Each limiter tracks at most 10,000 keys; at capacity the oldest window is evicted, so filling the table cannot block other addresses or peers. Eviction can reset an old quota early; the 60-second database cooldown still limits successful sends per account. Email keys are hashed in limiter memory. Forwarded headers are ignored. Limits are per process and reset on restart; a reverse proxy shares its peer IP until a trusted-proxy policy is explicitly added. Because requests are unauthenticated, an attacker can exhaust an email address's local request quota and temporarily suppress legitimate resends.
 
 At most 16 email-request handlers can be in flight. For valid, admitted requests, processing has a two-second deadline; detached delivery bookkeeping has a 500ms deadline. Responses wait until a random 3–3.25 second floor after body validation, including unknown accounts and provider failures. Cancellation interrupts processing/padding. This reduces normal timing differences; it does not guarantee constant network timing under scheduling delays, outages, or overload. Registration already intentionally reveals duplicate emails.
+
+Failed requests still return the generic 202. The warning log includes only a fixed `stage`: `reserve` (database), `delivery` (SMTP), `finish` (bookkeeping), `delivery_and_finish`, or `other`. Confirmation returns 503 `database_unavailable` when PostgreSQL is unreachable.
 
 ## V1 security and reliability limits
 

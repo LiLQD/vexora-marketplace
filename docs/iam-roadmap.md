@@ -39,7 +39,7 @@ Feature 1 uses branch `feat/iam-registration`. `POST /api/v1/iam/registrations` 
 
 Include schema/migrations, sqlc source and generated queries, real hashing, HTTP validation, centralized errors, bounded hashing and request throttling, tests, OpenAPI, and local setup. Confirm persistence after an API restart. Make small Conventional Commits on this one branch and open one PR; never merge it.
 
-Resume by checking the actual branch/PR state and this ordered roadmap. Feature 1 was merged in PR #3. Feature 2 is implemented on `feat/iam-email-verification` for review; see [its API flow and limitations](email-verification.md). Feature 3 is next only after feature 2 is merged and its follow-up scope is confirmed. Do not treat this roadmap as authorization to implement later features prematurely.
+Resume by checking the actual branch/PR state and this ordered roadmap. Feature 1 was merged in PR #3. Feature 2 was merged in PR #4; see [its API flow and limitations](email-verification.md). Feature 3 is next, once its scope is confirmed. Do not treat this roadmap as authorization to implement later features prematurely.
 
 ## Approved feature 2 amendments
 
