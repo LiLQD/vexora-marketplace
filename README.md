@@ -95,6 +95,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Registration credentials and email identity](docs/adr/004-registration-credentials.md)
 - [Verification transactions and delivery semantics](docs/adr/005-email-verification.md)
 - [Move from Go to NestJS and Drizzle](docs/adr/006-nestjs-and-drizzle.md)
+- [Choose the password when verifying the email](docs/adr/007-password-at-verification.md)
 
 ## Evolution log
 
@@ -103,3 +104,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - IAM registration: complete HTTP-to-PostgreSQL feature with Argon2id and isolated integration tests. Benchmarks deferred until IAM completion.
 - IAM email verification: atomic token consumption and activation, bounded resend/abuse controls, SMTP behind a port, and local Mailpit flow.
 - NestJS migration: the Go backend was ported behind language-independent contract tests, then removed. The tag `go-final` keeps the last Go version.
+- Password at verification: only the mailbox owner can choose an account's password.

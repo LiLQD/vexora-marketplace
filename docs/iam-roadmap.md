@@ -48,3 +48,8 @@ Resume by checking the actual branch/PR state and this ordered roadmap. Feature 
 ## Approved feature 2 amendments
 
 32-byte random base64url tokens, SHA-256 storage, 30-minute expiry, 60-second resend cooldown, bounded per-IP/per-normalized-email limits, explicit concurrent resend invalidation, and atomic PostgreSQL consumption/activation. SMTP runs outside transactions behind a sender port. Failed deliveries allow retries. Generic responses and timing mitigation apply. Mailpit ports are localhost-only, and curl/Postman is sufficient without a frontend. Never log raw tokens, token-containing email bodies, or SMTP credentials. Document V1 reliability limits. No queue, outbox, Redis, login, sessions, frontend, or benchmarks in this PR.
+
+## Approved amendments on 2026-12-28
+
+- Registration accepts an email only. The password is chosen when confirming the email, which prevents account pre-hijacking. See [ADR 007](adr/007-password-at-verification.md). This changes features 1 and 2 before feature 3 starts.
+- Feature 3 sessions expire after 7 days idle and 30 days absolute.
