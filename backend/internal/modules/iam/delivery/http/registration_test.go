@@ -3,6 +3,7 @@ package iamhttp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -102,14 +103,34 @@ func TestLimiter(t *testing.T) {
 	if !l.allow("127.0.0.1:80", now.Add(time.Minute)) {
 		t.Fatal("window did not reset")
 	}
-	l.clients = make(map[string]window)
-	for i := range 10000 {
-		l.clients[string(rune(i))] = window{start: now}
+	// A full table evicts its oldest window: new keys stay admitted, memory stays bounded.
+	l = newLimiter()
+	exhaust := func(key string, at time.Time) {
+		t.Helper()
+		for range 5 {
+			if !l.allow(key, at) {
+				t.Fatalf("%s rejected within quota", key)
+			}
+		}
+		if l.allow(key, at) {
+			t.Fatalf("%s exceeded quota", key)
+		}
 	}
-	if l.allow("new-peer", now) {
-		t.Fatal("unbounded clients accepted")
+	exhaust("oldest", now)
+	exhaust("renewed", now)
+	for i := range maxTrackedKeys - 2 {
+		l.allow(fmt.Sprintf("peer-%d", i), now.Add(time.Second))
 	}
-	if !l.allow("new-peer", now.Add(time.Minute)) {
-		t.Fatal("expired entries not evicted")
+	later := now.Add(time.Minute)
+	exhaust("renewed", later) // A renewed window is no longer among the oldest.
+	exhaust("new-peer", later)
+	if len(l.clients) != maxTrackedKeys || l.order.Len() != maxTrackedKeys {
+		t.Fatalf("tracked=%d/%d want %d", len(l.clients), l.order.Len(), maxTrackedKeys)
+	}
+	if _, ok := l.clients["oldest"]; ok {
+		t.Fatal("oldest window not evicted")
+	}
+	if l.allow("renewed", later) || l.allow("new-peer", later) {
+		t.Fatal("eviction reset a recent quota")
 	}
 }
