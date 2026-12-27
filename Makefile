@@ -1,7 +1,7 @@
 COMPOSE := docker compose --env-file .env -f deployments/docker-compose.yml
 SQLC := go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
 
-.PHONY: up down test test-integration test-race contract-test nest-install nest-check nest-run run migrate-up migrate-down migrate-status sqlc
+.PHONY: up down test test-integration test-race contract-test nest-install nest-check nest-migrate nest-run run migrate-up migrate-down migrate-status sqlc
 
 up:
 	$(COMPOSE) up -d --wait --wait-timeout 90
@@ -28,9 +28,13 @@ contract-test:
 nest-install:
 	cd backend-nest && pnpm install --frozen-lockfile
 
-# Everything CI checks for the NestJS backend except the contract tests.
+# Everything CI checks for the NestJS backend except the contract tests. Needs Docker.
 nest-check: nest-install
-	cd backend-nest && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+	cd backend-nest && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build
+
+# Applies pending migrations to DATABASE_URL.
+nest-migrate:
+	cd backend-nest && pnpm migrate
 
 nest-run:
 	cd backend-nest && pnpm start:dev

@@ -79,4 +79,4 @@ jobs:
             contract-tests/pnpm-lock.yaml
       - run: make nest-check
       # Add test files here as each feature is ported.
-      - run: make contract-test CONTRACT_TARGET=nest CONTRACT_TESTS=tests/foundation.test.ts
+      - run: make contract-test CONTRACT_TARGET=nest CONTRACT_TESTS='tests/foundation.test.ts tests/registration.test.ts'

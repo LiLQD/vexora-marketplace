@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { describeRequestRules } from '../support/request-rules.ts';
 import {
   CONFIRM,
   GENERIC,
@@ -16,6 +17,9 @@ import {
 } from '../support/suite.ts';
 
 useStack();
+
+describeRequestRules({ path: REQUEST, field: 'email', limit: 1024, attempts: 10 });
+describeRequestRules({ path: CONFIRM, field: 'token', limit: 1024, attempts: 20 });
 
 describe('email verification', () => {
   test('gives the same delayed answer for every account state', async () => {
@@ -74,6 +78,13 @@ describe('email verification', () => {
     const replies = await Promise.all(Array.from({ length: 20 }, (_, i) => api.post(REQUEST, { email: `busy-${i}@example.com` })));
     assert.equal(countBy(replies, 202), 16);
     for (const reply of replies.filter(({ status }) => status !== 202)) assertError(reply, 503, 'verification_busy');
+  });
+
+  test('limits verification requests per canonical address', async () => {
+    const spellings = ['quota@example.com', 'QUOTA@example.com', ' quota@example.com', 'Quota@Example.com', 'quota@example.COM', 'quotA@example.com'];
+    const replies = await Promise.all(spellings.map((email) => api.post(REQUEST, { email })));
+    assert.equal(countBy(replies, 202), 5);
+    assertError(replies.find(({ status }) => status !== 202)!, 429, 'rate_limited');
   });
 });
 
