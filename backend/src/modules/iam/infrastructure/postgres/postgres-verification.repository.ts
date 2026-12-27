@@ -13,6 +13,14 @@ import { emailVerifications, users } from './schema.js';
 const statementTime = sql`statement_timestamp()`;
 const clockTime = sql`clock_timestamp()`;
 
+const usable = (digest: TokenDigest) =>
+  and(
+    eq(emailVerifications.tokenHash, digest),
+    isNull(emailVerifications.consumedAt),
+    gt(emailVerifications.expiresAt, clockTime),
+    inArray(emailVerifications.deliveryState, ['sending', 'sent']),
+  );
+
 /** Every change locks the user row first, so resends and confirmations take turns. */
 export class PostgresVerificationRepository implements VerificationRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
@@ -84,7 +92,19 @@ export class PostgresVerificationRepository implements VerificationRepository, O
     );
   }
 
-  async confirm(digest: TokenDigest, signal: AbortSignal): Promise<boolean> {
+  async isUsable(digest: TokenDigest, signal: AbortSignal): Promise<boolean> {
+    return this.translated('check email verification', () =>
+      this.database.transaction(signal, async (tx) => {
+        const found = await tx
+          .select({ userId: emailVerifications.userId })
+          .from(emailVerifications)
+          .where(usable(digest));
+        return found.length === 1;
+      }),
+    );
+  }
+
+  async confirm(digest: TokenDigest, passwordHash: string, signal: AbortSignal): Promise<boolean> {
     return this.translated('confirm email verification', () =>
       this.database.transaction(signal, async (tx) => {
         const [owner] = await tx
@@ -103,20 +123,18 @@ export class PostgresVerificationRepository implements VerificationRepository, O
         const consumed = await tx
           .update(emailVerifications)
           .set({ consumedAt: clockTime })
-          .where(
-            and(
-              eq(emailVerifications.tokenHash, digest),
-              isNull(emailVerifications.consumedAt),
-              gt(emailVerifications.expiresAt, clockTime),
-              inArray(emailVerifications.deliveryState, ['sending', 'sent']),
-            ),
-          )
+          .where(usable(digest))
           .returning({ userId: emailVerifications.userId });
         if (consumed.length === 0) return false;
 
         const activated = await tx
           .update(users)
-          .set({ status: 'active', emailVerifiedAt: clockTime, updatedAt: clockTime })
+          .set({
+            passwordHash,
+            status: 'active',
+            emailVerifiedAt: clockTime,
+            updatedAt: clockTime,
+          })
           .where(and(eq(users.id, owner.userId), eq(users.status, 'pending_verification')))
           .returning({ id: users.id });
         // Throwing rolls back, which leaves the token usable.

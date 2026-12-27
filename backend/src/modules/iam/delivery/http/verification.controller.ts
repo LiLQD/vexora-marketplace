@@ -14,10 +14,6 @@ import { isValidEmail, normalizeEmail } from '../../domain/user.js';
 import { ResponsePadding } from './response-padding.js';
 
 const TIME_LIMIT_MS = 2_000;
-const BODY = {
-  limit: 1024,
-  expected: 'Expected one JSON object with the supported string field',
-};
 
 @Controller('api/v1/iam/email-verifications')
 export class VerificationController {
@@ -37,7 +33,11 @@ export class VerificationController {
   @HttpCode(202)
   async request(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
     limit(this.requestsByIp, request.socket.remoteAddress ?? '');
-    const input = await readJsonBody(request, { ...BODY, fields: ['email'] });
+    const input = await readJsonBody(request, {
+      fields: ['email'],
+      limit: 1024,
+      expected: 'Expected one JSON object with a string email field',
+    });
     const email = normalizeEmail(input.email ?? '');
     if (!isValidEmail(email)) {
       throw new AppError('validation', 'validation_failed', 'Invalid verification fields', {
@@ -57,8 +57,16 @@ export class VerificationController {
   @HttpCode(200)
   async confirm(@Req() request: Request) {
     limit(this.confirmationsByIp, request.socket.remoteAddress ?? '');
-    const input = await readJsonBody(request, { ...BODY, fields: ['token'] });
-    await this.confirmVerification.execute(input.token ?? '', AbortSignal.timeout(TIME_LIMIT_MS));
+    const input = await readJsonBody(request, {
+      fields: ['token', 'password'],
+      limit: 4096, // Fits a 128-character password even when every character is escaped.
+      expected: 'Expected one JSON object with string token and password fields',
+    });
+    await this.confirmVerification.execute(
+      input.token ?? '',
+      input.password ?? '',
+      AbortSignal.timeout(TIME_LIMIT_MS),
+    );
     return { message: 'Email verified' };
   }
 

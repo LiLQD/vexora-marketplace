@@ -1,6 +1,6 @@
 # Email verification
 
-Feature 2 of the [approved IAM roadmap](iam-roadmap.md). Complete local flow: register through HTTP, request verification, receive the message in Mailpit, submit its token through HTTP, and confirm the persisted account is active. No frontend, login, session, queue, outbox, Redis, or benchmark is included.
+Feature 2 of the [approved IAM roadmap](iam-roadmap.md). Complete local flow: register through HTTP, request verification, receive the message in Mailpit, submit its token with a password through HTTP, and confirm the persisted account is active. No frontend, login, session, queue, outbox, Redis, or benchmark is included.
 
 ## Run locally
 
@@ -36,7 +36,7 @@ Run these from a second terminal:
 ```sh
 curl -i http://127.0.0.1:8080/api/v1/iam/registrations \
   -H 'Content-Type: application/json' \
-  --data '{"email":"buyer@example.com","password":"a sufficiently long passphrase"}'
+  --data '{"email":"buyer@example.com"}'
 
 curl -i http://127.0.0.1:8080/api/v1/iam/email-verifications \
   -H 'Content-Type: application/json' \
@@ -52,18 +52,19 @@ Registration returns 201. The verification request returns 202 with:
 
 Open **http://127.0.0.1:8025**, select the verification email, and copy the 43-character token. It is delivered in the message body; no token is returned by the API or written to its logs. Only confirm an account you registered yourself.
 
-In Bash, read it without putting the literal token in shell history:
+In Bash, read the token and a password of your choice without putting them in shell history. The password needs 15–128 characters; this simple command does not support `"` or `\` in it:
 
 ```sh
-read -r -s -p 'Token from Mailpit: ' verification_token
+read -r -s -p 'Token from Mailpit: ' verification_token; echo
+read -r -s -p 'New password: ' new_password; echo
 curl -i http://127.0.0.1:8080/api/v1/iam/email-verifications/confirm \
   -H 'Content-Type: application/json' \
   -H 'X-Request-ID: confirmation-example' \
-  --data "{\"token\":\"${verification_token}\"}"
-unset verification_token
+  --data "{\"token\":\"${verification_token}\",\"password\":\"${new_password}\"}"
+unset verification_token new_password
 ```
 
-Expect `200 {"message":"Email verified"}`. Confirming that token again returns 422 with `invalid_verification_token`. The same error covers expired, failed, and superseded tokens. In Postman, use the same URLs and raw JSON request bodies; paste the token into the `token` field.
+Expect `200 {"message":"Email verified"}`. Confirming that token again returns 422 with `invalid_verification_token`. The same error covers expired, failed, and superseded tokens. In Postman, use the same URLs and raw JSON request bodies; fill in the `token` and `password` fields. A refused password returns 422 with `validation_failed` and leaves the token usable.
 
 Inspect only public account state:
 
@@ -79,7 +80,8 @@ The account is `active`, with a verification timestamp. This persists across API
 - Generate 32 cryptographically secure random bytes; encode using unpadded base64url. Store SHA-256 of that canonical encoded token, never the raw value. Expiry is exactly 30 minutes after reservation, using database time.
 - Keep one current token row per user. Reserve while holding the user row lock, commit, then send SMTP. A successful resend reservation immediately supersedes the previous token. Concurrent requests serialize; only one can reserve within the 60-second cooldown.
 - Known pending accounts, unknown accounts, active accounts, and cooldown-suppressed requests receive the same 202 body. Request syntax errors still return 400/413/415/422; rate limits return 429; global request capacity returns 503.
-- Confirm by finding the owner, locking that user, then re-checking the current token hash, expiry, state, and consumption before consuming it and activating the user in the same PostgreSQL transaction. Concurrent confirmations have exactly one winner.
+- Confirm by finding the owner, locking that user, then re-checking the current token hash, expiry, state, and consumption before consuming it, storing the password hash, and activating the user in the same PostgreSQL transaction. Concurrent confirmations have exactly one winner.
+- Check the password rules and whether the token is usable before hashing, and hash before the transaction. Made-up tokens never trigger hashing. When two hashes are already running, confirmation returns 503 `verification_busy` and the token stays usable.
 - Sending and sent tokens can confirm. If a recipient acts before success bookkeeping completes, proof of token possession still works. Failed tokens cannot confirm. Late delivery bookkeeping affects only the matching current unconsumed token and cannot undo activation or invalidate a newer token.
 - SMTP never runs inside a transaction. Failed SMTP delivery marks its attempt failed and clears the cooldown for an immediate retry. Failure attempts still count toward IP/email abuse limits. If cleanup cannot reach PostgreSQL, retry becomes possible after the original 60-second reservation cooldown.
 
@@ -95,7 +97,7 @@ Failed requests still return the generic 202. The warning log includes only a fi
 
 There is no atomic commit across PostgreSQL and SMTP, no durable delivery worker, and no automatic retry. A crash after reservation can lose the email; the caller can retry after the cooldown. An SMTP server may accept a message but lose its acknowledgement; failure handling can invalidate a delivered token. A resend invalidates the older token immediately even if its own delivery fails. Success-bookkeeping failure leaves a sending token confirmable until expiry or replacement. SMTP acceptance does not guarantee arrival in the recipient's inbox. A generic 202 does not promise successful delivery; inspect the local Mailpit inbox and safe operational warning logs.
 
-Verification proves mailbox possession, not who chose the account password. Ignore unsolicited verification emails. Pre-registration/account pre-hijacking and password recovery require review before a public production login launch; this feature does not silently change credentials. No privileged actions or sessions are issued here.
+Whoever can read the mailbox chooses the password, which prevents account pre-hijacking ([ADR 007](adr/007-password-at-verification.md)). Ignore unsolicited verification emails: the account stays without a password. Password recovery is feature 4. No privileged actions or sessions are issued here.
 
 Mailpit necessarily stores raw tokens inside captured messages. Keep it local, restrict workstation access, and clear test messages when finished. Production delivery remains behind the `VerificationSender` interface and requires separate operational validation. Tests never send messages to external recipients.
 
@@ -103,7 +105,7 @@ Mailpit necessarily stores raw tokens inside captured messages. Keep it local, r
 
 Run `make check` and `make contract-test`. Both need Docker for isolated PostgreSQL and Mailpit containers, which the tests remove.
 
-Coverage includes invalid/expired/consumed/superseded/failed tokens, concurrent issuance and confirmation, resend-versus-confirm races, transactional rollback, SMTP failures and retries, absence of a DB lock during SMTP, generic responses/padding, slow uploads, time limits, SMTP certificate verification, and token-free logs. Benchmarks remain deferred until IAM completion.
+Coverage includes invalid/expired/consumed/superseded/failed tokens, concurrent issuance and confirmation, resend-versus-confirm races, the winning password, transactional rollback, SMTP failures and retries, absence of a DB lock during SMTP, generic responses/padding, slow uploads, time limits, SMTP certificate verification, and token-free logs. Benchmarks remain deferred until IAM completion.
 
 - [API contract](openapi.yaml)
 - [ADR 005](adr/005-email-verification.md)

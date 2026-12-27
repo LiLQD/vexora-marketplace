@@ -1,6 +1,6 @@
 # ADR 004: Registration credentials and email identity
 
-Status: Accepted
+Status: Accepted. [ADR 007](007-password-at-verification.md) moves the password from registration to email verification.
 
 ## Context
 

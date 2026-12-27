@@ -20,11 +20,11 @@ export class RegistrationController {
       throw new AppError('throttled', 'rate_limited', message);
     }
     const input = await readJsonBody(request, {
-      fields: ['email', 'password'],
+      fields: ['email'],
       limit: 4096,
-      expected: 'Expected one JSON object with string email and password fields',
+      expected: 'Expected one JSON object with a string email field',
     });
-    const user = await this.registerUser.execute(input.email ?? '', input.password ?? '');
+    const user = await this.registerUser.execute(input.email ?? '');
     return {
       id: user.id,
       email: user.email,

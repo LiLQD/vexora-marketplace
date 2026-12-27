@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isValidEmail, normalizeEmail, validateRegistration } from './user.js';
+import { isValidEmail, normalizeEmail } from './user.js';
 
-const PASSWORD = 'a unique long passphrase';
 const host = `${`${'b'.repeat(61)}.`.repeat(3)}abc`; // 189 characters
 
 describe('email rules', () => {
@@ -42,23 +41,4 @@ describe('email rules', () => {
     `a@${'b'.repeat(64)}.com`,
     `${'a'.repeat(64)}@${host}d`,
   ])('rejects %j', (email) => expect(isValidEmail(email)).toBe(false));
-});
-
-describe('validateRegistration', () => {
-  it.each<[string, string, string[]]>([
-    ['15 characters', 'x'.repeat(15), []],
-    ['15 emoji', '🔑'.repeat(15), []],
-    ['128 emoji', '🔑'.repeat(128), []],
-    ['spaces only', ' '.repeat(15), []],
-    ['14 characters', 'x'.repeat(14), ['password']],
-    ['14 emoji', '🔑'.repeat(14), ['password']],
-    ['129 emoji', '🔑'.repeat(129), ['password']],
-  ])('%s', (_name, password, invalid) => {
-    expect(Object.keys(validateRegistration('buyer@example.com', password))).toEqual(invalid);
-  });
-
-  it('reports every invalid field', () => {
-    expect(Object.keys(validateRegistration('bad', 'short'))).toEqual(['email', 'password']);
-    expect(validateRegistration('buyer@example.com', PASSWORD)).toEqual({});
-  });
 });

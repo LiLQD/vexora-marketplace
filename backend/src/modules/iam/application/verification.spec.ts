@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PasswordHasher } from '../domain/password.js';
 import {
   newVerificationToken,
   verificationDigest,
@@ -10,20 +11,25 @@ import { RequestVerification } from './request-verification.js';
 
 const reserve = vi.fn<VerificationRepository['reserve']>();
 const finishDelivery = vi.fn<VerificationRepository['finishDelivery']>();
+const isUsable = vi.fn<VerificationRepository['isUsable']>();
 const confirm = vi.fn<VerificationRepository['confirm']>();
+const hash = vi.fn<PasswordHasher['hash']>();
 const send = vi.fn<VerificationSender['send']>();
+const verifications = { reserve, finishDelivery, isUsable, confirm };
 const { signal } = new AbortController();
 const secret = new Error('echoed secret-token SMTP-password');
 
 beforeEach(() => {
   reserve.mockReset().mockResolvedValue(true);
   finishDelivery.mockReset().mockResolvedValue();
+  isUsable.mockReset().mockResolvedValue(true);
   confirm.mockReset().mockResolvedValue(true);
+  hash.mockReset().mockResolvedValue('encoded-hash');
   send.mockReset().mockResolvedValue();
 });
 
 describe('RequestVerification', () => {
-  const request = new RequestVerification({ reserve, finishDelivery, confirm }, { send });
+  const request = new RequestVerification(verifications, { send });
   const execute = (given = signal) => request.execute('buyer@example.com', given);
 
   it('sends the token whose digest it reserved, then records the delivery', async () => {
@@ -76,27 +82,55 @@ describe('RequestVerification', () => {
 });
 
 describe('ConfirmVerification', () => {
-  const useCase = new ConfirmVerification({ reserve, finishDelivery, confirm });
-  const invalid = { kind: 'validation', code: 'invalid_verification_token' };
+  const PASSWORD = '  a unique long passphrase  ';
+  const useCase = new ConfirmVerification(verifications, { hash });
+  const execute = (token: string, password = PASSWORD) => useCase.execute(token, password, signal);
+  const invalidToken = { kind: 'validation', code: 'invalid_verification_token' };
 
-  it('confirms by digest', async () => {
+  it('confirms with the hash of the exact password', async () => {
     const { token, digest } = newVerificationToken();
-    await useCase.execute(token, signal);
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(digest, signal);
+    await execute(token);
+    expect(isUsable).toHaveBeenCalledExactlyOnceWith(digest, signal);
+    expect(hash).toHaveBeenCalledExactlyOnceWith(PASSWORD);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(digest, 'encoded-hash', signal);
   });
 
-  it('gives malformed and refused tokens the same error', async () => {
-    await expect(useCase.execute('invalid', signal)).rejects.toMatchObject(invalid);
+  it.each(['short', 'passwordpassword'])(
+    'refuses the password %j without a lookup',
+    async (bad) => {
+      await expect(execute(newVerificationToken().token, bad)).rejects.toMatchObject({
+        code: 'validation_failed',
+        fields: { password: expect.any(String) },
+      });
+      expect(isUsable).not.toHaveBeenCalled();
+      expect(confirm).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never hashes for a malformed or unusable token', async () => {
+    await expect(execute('invalid')).rejects.toMatchObject(invalidToken);
+    expect(isUsable).not.toHaveBeenCalled();
+    isUsable.mockResolvedValue(false);
+    await expect(execute(newVerificationToken().token)).rejects.toMatchObject(invalidToken);
+    expect(hash).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('gives the same error when the token is taken while hashing', async () => {
     confirm.mockResolvedValue(false);
-    await expect(useCase.execute(newVerificationToken().token, signal)).rejects.toMatchObject(
-      invalid,
-    );
+    await expect(execute(newVerificationToken().token)).rejects.toMatchObject(invalidToken);
+  });
+
+  it('leaves the token unused when hashing fails', async () => {
+    const failure = new Error('busy');
+    hash.mockRejectedValue(failure);
+    await expect(execute(newVerificationToken().token)).rejects.toBe(failure);
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('passes storage failures through', async () => {
     const failure = new Error('storage failed');
     confirm.mockRejectedValue(failure);
-    await expect(useCase.execute(newVerificationToken().token, signal)).rejects.toBe(failure);
+    await expect(execute(newVerificationToken().token)).rejects.toBe(failure);
   });
 });

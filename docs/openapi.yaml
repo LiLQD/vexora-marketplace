@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.1.0
+  version: 0.2.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -24,12 +24,13 @@ paths:
       operationId: registerUser
       summary: Create a pending-verification account in PostgreSQL
       description: >-
-        No session or email is issued. Email is trimmed and lowercased;
+        No session, email, or password is created. The mailbox owner chooses the
+        password when confirming the email. Email is trimmed and lowercased;
         conventional ASCII addresses only. An existing email returns 409,
         intentionally revealing account existence. Maximum body size is 4096
         bytes. Unknown or duplicate fields, null values, invalid UTF-8, and
         trailing JSON are rejected. Five attempts per minute per peer IP;
-        forwarding headers are ignored. Two simultaneous hashes per process.
+        forwarding headers are ignored.
       security: []
       parameters:
         - in: header
@@ -43,20 +44,12 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [email, password]
+              required: [email]
               properties:
                 email:
                   type: string
                   description: Canonical value is at most 254 ASCII bytes; local part at most 64 bytes.
                   example: buyer@example.com
-                password:
-                  type: string
-                  format: password
-                  writeOnly: true
-                  minLength: 15
-                  maxLength: 128
-                  description: Unicode characters; never trimmed, normalized, or truncated. Common-password blocklist applies.
-                  example: a sufficiently long passphrase
       responses:
         '201':
           description: Account persisted
@@ -134,13 +127,15 @@ paths:
   /api/v1/iam/email-verifications/confirm:
     post:
       operationId: confirmEmailVerification
-      summary: Consume a token and activate the account atomically
+      summary: Consume a token, set the password, and activate the account atomically
       description: >-
         Twenty attempts/minute/peer IP. Only one concurrent confirmation can
         succeed. Invalid, expired, consumed, failed, and superseded tokens use
         the same error response. Sending and sent tokens can confirm; a late
         SMTP failure cannot undo completed activation. No login/session is
-        issued. Maximum body 1024 bytes; use a POST body rather than URL tokens.
+        issued. A refused password does not use up the token, and passwords are
+        hashed only for usable tokens, two at a time per process. Maximum body
+        4096 bytes; use a POST body rather than URL tokens.
       security: []
       requestBody:
         required: true
@@ -149,9 +144,17 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [token]
+              required: [token, password]
               properties:
                 token: {type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{43}$'}
+                password:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  minLength: 15
+                  maxLength: 128
+                  description: Unicode characters; never trimmed, normalized, or truncated. Common-password blocklist applies.
+                  example: a sufficiently long passphrase
       responses:
         '200':
           description: Email verified and account active
@@ -165,9 +168,9 @@ paths:
                 properties:
                   message: {type: string, const: Email verified}
         '400': {$ref: '#/components/responses/InvalidJSON'}
-        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/MediaType'}
-        '422': {$ref: '#/components/responses/InvalidVerificationToken'}
+        '422': {$ref: '#/components/responses/InvalidConfirmation'}
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -224,7 +227,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Validation:
-      description: 'validation_failed: field errors, including common passwords'
+      description: 'validation_failed: field errors'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
@@ -246,7 +249,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Unavailable:
-      description: 'registration_busy, database_unavailable, or request_unavailable: retry later'
+      description: 'database_unavailable, or verification_busy when password hashing is at capacity: retry later'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
@@ -268,8 +271,8 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
-    InvalidVerificationToken:
-      description: 'invalid_verification_token: invalid, expired, consumed, failed, or superseded token'
+    InvalidConfirmation:
+      description: 'validation_failed: password refused, including common passwords; or invalid_verification_token: invalid, expired, consumed, failed, or superseded token'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
