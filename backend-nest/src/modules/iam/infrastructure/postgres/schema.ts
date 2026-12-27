@@ -1,8 +1,9 @@
-import { pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { customType, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // Describes migrations/iam for typed queries; the SQL files define the schema.
 const iam = pgSchema('iam');
 const instant = (name: string) => timestamp(name, { withTimezone: true });
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 export const users = iam.table('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -12,4 +13,16 @@ export const users = iam.table('users', {
   emailVerifiedAt: instant('email_verified_at'),
   createdAt: instant('created_at').notNull().defaultNow(),
   updatedAt: instant('updated_at').notNull().defaultNow(),
+});
+
+/** One current token per user; a resend replaces the row. */
+export const emailVerifications = iam.table('email_verifications', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: bytea('token_hash').notNull().unique(),
+  createdAt: instant('created_at').notNull(),
+  expiresAt: instant('expires_at').notNull(),
+  consumedAt: instant('consumed_at'),
+  deliveryState: text('delivery_state', { enum: ['sending', 'sent', 'failed'] }).notNull(),
 });

@@ -20,6 +20,7 @@ describe('isUnavailable', () => {
     ['pool timeout', new Error('timeout exceeded when trying to connect'), true],
     ['lost connection', new Error('Connection terminated unexpectedly'), true],
     ['unresponsive server', new Error('Query read timeout'), true],
+    ['deadline', new DOMException('timed out', 'TimeoutError'), true],
     ['check violation', sqlState('23514'), false],
     ['raised exception', sqlState('P0001'), false],
     ['programming error', new TypeError('x is not a function'), false],
