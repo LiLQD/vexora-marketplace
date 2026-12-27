@@ -1,24 +1,20 @@
 import { type DynamicModule, Module } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
-import { LoggerModule } from 'nestjs-pino';
 import type { Logger } from 'pino';
-import { ErrorFilter } from './shared/http/error.filter.js';
-import { HealthController } from './shared/http/health.controller.js';
+import { IamModule } from './modules/iam/iam.module.js';
+import type { Config } from './shared/config/config.js';
+import { DatabaseModule } from './shared/database/database.module.js';
+import { FoundationModule } from './shared/foundation.module.js';
 
 @Module({})
 export class AppModule {
-  static forRoot(logger: Logger): DynamicModule {
+  static forRoot(config: Config, logger: Logger): DynamicModule {
     return {
       module: AppModule,
-      // createApp() mounts request logging; this makes its logger injectable.
       imports: [
-        LoggerModule.forRoot({
-          pinoHttp: { logger, customAttributeKeys: { err: 'error' } },
-          useExisting: true,
-        }),
+        FoundationModule.forRoot(logger),
+        DatabaseModule.forRoot(config.database, logger),
+        IamModule,
       ],
-      controllers: [HealthController],
-      providers: [{ provide: APP_FILTER, useClass: ErrorFilter }],
     };
   }
 }

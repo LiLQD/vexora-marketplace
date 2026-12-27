@@ -13,7 +13,7 @@ const root = resolve(import.meta.dirname, '../..');
 const hostNetwork = process.env.IAM_TEST_HOST_NETWORK === '1';
 
 type Command = { file: string; args: string[]; cwd: string };
-type Target = { build(out: string): Command[]; migrate?(out: string): Command; start(out: string): Command };
+type Target = { build(out: string): Command[]; migrate(out: string): Command; start(out: string): Command };
 
 // Each backend under test only has to say how it is built, migrated, and started.
 const targets: Record<string, Target> = {
@@ -31,10 +31,11 @@ const targets: Record<string, Target> = {
       const tsc = join(source, 'node_modules/typescript/bin/tsc');
       return [
         { file: 'node', args: [tsc, '-p', 'tsconfig.build.json', '--outDir', join(out, 'dist')], cwd: source },
-        { file: 'cp', args: ['package.json', out], cwd: source },
+        { file: 'cp', args: ['-r', 'package.json', 'migrations', out], cwd: source },
         { file: 'ln', args: ['-s', join(source, 'node_modules'), join(out, 'node_modules')], cwd: source },
       ];
     },
+    migrate: (out) => ({ file: 'node', args: [join(out, 'dist/migrate.js')], cwd: out }),
     start: (out) => ({ file: 'node', args: [join(out, 'dist/main.js')], cwd: out }),
   },
 };
@@ -136,8 +137,8 @@ export class Stack {
       SMTP_FROM: 'no-reply@vexora.local',
       SMTP_TLS: 'none',
     };
-    const migrate = target.migrate?.(this.#out);
-    if (migrate) await run(migrate.file, migrate.args, { cwd: migrate.cwd, env });
+    const migrate = target.migrate(this.#out);
+    await run(migrate.file, migrate.args, { cwd: migrate.cwd, env });
 
     const start = target.start(this.#out);
     const api = spawn(start.file, start.args, { cwd: start.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });

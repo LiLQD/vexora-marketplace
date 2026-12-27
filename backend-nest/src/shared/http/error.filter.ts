@@ -56,6 +56,8 @@ export class ErrorFilter implements ExceptionFilter {
       return;
     }
     if (status === 429 || status === 503) response.setHeader('Retry-After', '60');
+    // The rest of an oversized body is unread, so the connection cannot be reused.
+    if (status === 413) response.setHeader('Connection', 'close');
     const requestId = http.getRequest<Request>().id;
     this.adapterHost.httpAdapter.reply(
       response,

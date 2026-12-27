@@ -10,19 +10,23 @@
   "scripts": {
     "build": "nest build",
     "start": "node dist/main.js",
+    "migrate": "nest build && node dist/migrate.js",
     "start:dev": "nest start --watch",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "oxlint --type-aware --deny-warnings src",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --exclude '**/*.integration.spec.ts'",
+    "test:integration": "vitest run integration"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
+    "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
     "nestjs-pino": "^5.3.2",
+    "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "reflect-metadata": "^0.2.2",
@@ -31,8 +35,10 @@
   },
   "devDependencies": {
     "@nestjs/cli": "^12.1.0",
+    "@testcontainers/postgresql": "^12.2.4",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "oxlint": "^1.99.0",
     "oxlint-tsgolint": "^7.1.2000",
     "prettier": "^3.10.3",

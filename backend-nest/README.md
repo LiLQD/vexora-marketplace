@@ -1,19 +1,22 @@
 # NestJS backend
 
-The port of `backend/` described in [ADR 006](../docs/adr/006-nestjs-and-drizzle.md). It currently provides the HTTP foundation: configuration, JSON logs, request IDs, error responses, `/healthz`, timeouts, and graceful shutdown. IAM features are still served by the Go backend.
+The port of `backend/` described in [ADR 006](../docs/adr/006-nestjs-and-drizzle.md). It currently provides the HTTP foundation and registration. Email verification is still served only by the Go backend.
 
-From the repository root, with the variables from `.env.example` exported:
+From the repository root, with the variables from `.env.example` exported and PostgreSQL running (see [registration](../docs/registration.md)):
 
 ```sh
 make nest-install
-make nest-check   # format, lint, type-check, test, build
-make nest-run     # watch mode
+make nest-check    # format, lint, type-check, test, build; needs Docker
+make nest-migrate  # apply pending migrations to DATABASE_URL
+make nest-run      # watch mode
 ```
 
-`DATABASE_URL` is validated but not used until registration is ported.
+The API checks the schema at startup and never migrates it. SQL files in `migrations/` are written and reviewed by hand; `schema.ts` only describes them for typed queries. To add one, create the file and append it to `meta/_journal.json` with a higher `when`. There are no down migrations. Use a separate database from the Go backend: each keeps its own migration history, so neither can adopt a schema created by the other.
 
 Behavior matches the Go backend, with these differences outside the documented contract:
 
 - 404, 405, and malformed-URL responses use the standard JSON error body instead of plain text.
 - The framework writes a few extra startup log entries, in the same JSON format.
 - `LOG_LEVEL` accepts `DEBUG`, `INFO`, `WARN`, and `ERROR`, without Go's numeric offsets such as `INFO+2`.
+- `created_at` has millisecond rather than microsecond precision.
+- A registration continues if the client disconnects after sending it. Go cancels the remaining work.
