@@ -1,6 +1,6 @@
 # ADR 006: Move the backend from Go to NestJS and Drizzle
 
-Status: Accepted
+Status: Accepted, completed on 2026-12-27
 
 ## Context
 
@@ -29,5 +29,12 @@ Port behavior without changing it. `contract-tests/` checks the HTTP contract th
 Two backends exist until cutover. During that time the Go version receives no new work, and no feature or contract change is made in either.
 
 Differences between the platforms need explicit handling: `JSON.parse` accepts duplicate keys; string length counts UTF-16 units rather than code points; NestJS defaults POST responses to 201; Express answers 404 where Go answers 405; Node.js has no equivalent of Go context cancellation. Drizzle and Nodemailer errors can contain query parameters or server replies, so adapters must translate them before anything is logged.
+
+These differences outside the documented contract were accepted:
+
+- 404, 405, and malformed-URL responses use the standard JSON error body instead of plain text.
+- `LOG_LEVEL` no longer accepts Go's numeric offsets such as `INFO+2`.
+- `created_at` has millisecond rather than microsecond precision.
+- Work continues, within its time limits, when a client disconnects. Go cancelled it.
 
 The contract tests cannot observe everything. Password hash parameters, token hashing and expiry, resend races, rollback, and STARTTLS verification need their own tests in the new backend.

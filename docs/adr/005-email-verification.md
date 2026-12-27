@@ -1,6 +1,6 @@
 # ADR 005: Email verification without a delivery queue
 
-Status: Accepted
+Status: Accepted. The SMTP adapter and cancellation behavior are replaced by [ADR 006](006-nestjs-and-drizzle.md).
 
 ## Context
 

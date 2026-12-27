@@ -1,6 +1,6 @@
 # ADR 003: IAM persistence with PostgreSQL, sqlc, and goose
 
-Status: Accepted
+Status: Superseded by [ADR 006](006-nestjs-and-drizzle.md), which lists the decisions that stay
 
 ## Context
 
