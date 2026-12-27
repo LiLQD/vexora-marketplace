@@ -1,8 +1,7 @@
 import { argon2, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { AppError } from '../../../../shared/errors/app-error.js';
-import type { PasswordHasher } from '../../domain/user.js';
-import { COMMON_PASSWORDS } from './common-passwords.js';
+import type { PasswordHasher } from '../../domain/password.js';
 
 const MEMORY_KIB = 19_456;
 const PASSES = 2;
@@ -30,14 +29,9 @@ export class Argon2PasswordHasher implements PasswordHasher {
   private active = 0;
 
   async hash(password: string): Promise<string> {
-    if (COMMON_PASSWORDS.has(password.toLowerCase())) {
-      throw new AppError('validation', 'validation_failed', 'Invalid registration fields', {
-        fields: { password: 'choose a less common password' },
-      });
-    }
     if (this.active >= MAX_CONCURRENT) {
-      const message = 'Registration is busy; retry later';
-      throw new AppError('unavailable', 'registration_busy', message);
+      const message = 'Verification is busy; retry later';
+      throw new AppError('unavailable', 'verification_busy', message);
     }
     this.active++;
     try {

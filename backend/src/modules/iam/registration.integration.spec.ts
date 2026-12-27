@@ -1,7 +1,12 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from '../../app.module.js';
@@ -11,7 +16,6 @@ import { migrateUp } from '../../shared/database/migrate.js';
 import { createLogger } from '../../shared/logging/logger.js';
 import { PostgresUserRepository } from './infrastructure/postgres/postgres-user.repository.js';
 
-const PASSWORD = 'a unique long passphrase';
 let output = '';
 const logger = createLogger('info', { write: (line: string) => void (output += line) });
 
@@ -39,7 +43,7 @@ const register = (url: string, email: string) =>
   fetch(`${url}/api/v1/iam/registrations`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password: PASSWORD }),
+    body: JSON.stringify({ email }),
   });
 
 describe('registration with PostgreSQL', () => {
@@ -53,16 +57,57 @@ describe('registration with PostgreSQL', () => {
 
   it('applies migrations once and keeps existing rows', async () => {
     await migrateUp(container.getConnectionUri());
-    await admin.query(
-      "INSERT INTO iam.users (email, password_hash) VALUES ('kept@example.com', 'x')",
-    );
+    await admin.query("INSERT INTO iam.users (email) VALUES ('kept@example.com')");
     await migrateUp(container.getConnectionUri());
     const kept = await admin.query("SELECT 1 FROM iam.users WHERE email = 'kept@example.com'");
     expect(kept.rowCount).toBe(1);
-    expect((await admin.query('SELECT 1 FROM iam.drizzle_migrations')).rowCount).toBe(2);
+    expect((await admin.query('SELECT 1 FROM iam.drizzle_migrations')).rowCount).toBe(3);
   });
 
-  it('persists an account across restarts without logging credentials', async () => {
+  it('drops passwords chosen before verification when upgrading', async () => {
+    await admin.query('CREATE DATABASE upgrade');
+    const url = new URL(container.getConnectionUri());
+    url.pathname = '/upgrade';
+    const old = new Client({ connectionString: url.href });
+    await old.connect();
+    // The migrations as they were before this change.
+    const source = resolve(import.meta.dirname, '../../../migrations/iam');
+    const folder = await mkdtemp(join(tmpdir(), 'vexora-migrations-'));
+    await cp(source, folder, { recursive: true });
+    const journal = JSON.parse(await readFile(join(source, 'meta/_journal.json'), 'utf8')) as {
+      entries: unknown[];
+    };
+    journal.entries = journal.entries.slice(0, 2);
+    await writeFile(join(folder, 'meta/_journal.json'), JSON.stringify(journal));
+    await migrate(drizzle({ client: old }), {
+      migrationsFolder: folder,
+      migrationsSchema: 'iam',
+      migrationsTable: 'drizzle_migrations',
+    });
+    await rm(folder, { recursive: true });
+    await old.query(`
+      INSERT INTO iam.users (email, password_hash, status) VALUES
+        ('pending@example.com', 'chosen-by-anyone', 'pending_verification'),
+        ('active@example.com', 'chosen-by-owner', 'active');
+      INSERT INTO iam.email_verifications
+        SELECT id, sha256('token'), now(), now() + interval '30 minutes', NULL, 'sent'
+        FROM iam.users WHERE email = 'pending@example.com'`);
+
+    await migrateUp(url.href);
+    const { rows } = await old.query('SELECT email, password_hash FROM iam.users ORDER BY email');
+    expect(rows).toEqual([
+      { email: 'active@example.com', password_hash: 'chosen-by-owner' },
+      { email: 'pending@example.com', password_hash: null },
+    ]);
+    expect((await old.query('SELECT 1 FROM iam.email_verifications')).rowCount).toBe(1);
+    for (const change of ["status = 'active'", "password_hash = 'early'"]) {
+      const update = `UPDATE iam.users SET ${change} WHERE email = 'pending@example.com'`;
+      await expect(old.query(update)).rejects.toThrow('iam_users_password_after_verification');
+    }
+    await old.end();
+  });
+
+  it('persists an account across restarts without a password or logged email', async () => {
     let app = await newApp();
     const created = await register(await listen(app), ' Persist@EXAMPLE.com ');
     expect(created.status).toBe(201);
@@ -78,7 +123,7 @@ describe('registration with PostgreSQL', () => {
         status: 'pending_verification',
         email_verified_at: null,
         created_at: new Date(user.created_at),
-        password_hash: expect.stringMatching(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/),
+        password_hash: null,
       }),
     ]);
 
@@ -94,9 +139,7 @@ describe('registration with PostgreSQL', () => {
     await admin.query('ALTER TABLE iam.users DROP CONSTRAINT injected');
     await app.close();
     expect(output).toContain('violates check constraint');
-    for (const secret of ['$argon2id$', PASSWORD, 'broken@example.com']) {
-      expect(output).not.toContain(secret);
-    }
+    expect(output).not.toContain('broken@example.com');
   });
 
   it('creates exactly one account for simultaneous inserts', async () => {
@@ -104,7 +147,7 @@ describe('registration with PostgreSQL', () => {
     await app.init();
     const repository = app.get(PostgresUserRepository, { strict: false });
     const results = await Promise.allSettled(
-      Array.from({ length: 16 }, () => repository.create('race@example.com', 'encoded-hash')),
+      Array.from({ length: 16 }, () => repository.create('race@example.com')),
     );
     expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
     for (const result of results) {
@@ -125,7 +168,7 @@ describe('registration with PostgreSQL', () => {
     const blocker = new Client({ connectionString: container.getConnectionUri() });
     await blocker.connect();
     await blocker.query('BEGIN; LOCK TABLE iam.users IN ACCESS EXCLUSIVE MODE');
-    await expect(repository.create('blocked@example.com', 'encoded-hash')).rejects.toMatchObject({
+    await expect(repository.create('blocked@example.com')).rejects.toMatchObject({
       code: 'database_unavailable',
     });
     await blocker.query('ROLLBACK');

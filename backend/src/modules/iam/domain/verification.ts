@@ -9,8 +9,13 @@ export interface VerificationRepository {
   reserve(email: string, digest: TokenDigest, signal: AbortSignal): Promise<boolean>;
   /** Affects only the matching token, and only while it is still being sent. */
   finishDelivery(digest: TokenDigest, sent: boolean, signal: AbortSignal): Promise<void>;
-  /** Returns false when the token is unknown, expired, used, failed, or replaced. */
-  confirm(digest: TokenDigest, signal: AbortSignal): Promise<boolean>;
+  /** A cheap check before hashing. Only confirm() decides, because this can become outdated. */
+  isUsable(digest: TokenDigest, signal: AbortSignal): Promise<boolean>;
+  /**
+   * Uses the token, stores the password hash, and activates the account together.
+   * Returns false when the token is unknown, expired, used, failed, or replaced.
+   */
+  confirm(digest: TokenDigest, passwordHash: string, signal: AbortSignal): Promise<boolean>;
 }
 
 export interface VerificationSender {

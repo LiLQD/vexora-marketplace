@@ -22,17 +22,14 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
     }
   }
 
-  async create(email: string, passwordHash: string): Promise<User> {
+  async create(email: string): Promise<User> {
     try {
-      const [user] = await this.database.orm
-        .insert(users)
-        .values({ email, passwordHash })
-        .returning({
-          id: users.id,
-          email: users.email,
-          status: users.status,
-          createdAt: users.createdAt,
-        });
+      const [user] = await this.database.orm.insert(users).values({ email }).returning({
+        id: users.id,
+        email: users.email,
+        status: users.status,
+        createdAt: users.createdAt,
+      });
       return user!;
     } catch (error) {
       const cause = driverError(error);

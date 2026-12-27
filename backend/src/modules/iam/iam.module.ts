@@ -38,9 +38,8 @@ export class IamModule {
         },
         {
           provide: RegisterUser,
-          useFactory: (users: PostgresUserRepository, passwords: Argon2PasswordHasher) =>
-            new RegisterUser(users, passwords),
-          inject: [PostgresUserRepository, Argon2PasswordHasher],
+          useFactory: (users: PostgresUserRepository) => new RegisterUser(users),
+          inject: [PostgresUserRepository],
         },
         {
           provide: RequestVerification,
@@ -52,9 +51,11 @@ export class IamModule {
         },
         {
           provide: ConfirmVerification,
-          useFactory: (verifications: PostgresVerificationRepository) =>
-            new ConfirmVerification(verifications),
-          inject: [PostgresVerificationRepository],
+          useFactory: (
+            verifications: PostgresVerificationRepository,
+            passwords: Argon2PasswordHasher,
+          ) => new ConfirmVerification(verifications, passwords),
+          inject: [PostgresVerificationRepository, Argon2PasswordHasher],
         },
       ],
     };

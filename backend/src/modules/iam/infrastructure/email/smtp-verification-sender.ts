@@ -43,7 +43,7 @@ export class SmtpVerificationSender implements VerificationSender {
           token,
           '',
           // Short lines keep the message readable without transfer encoding.
-          'Submit it as the token field in:',
+          'Submit it as the token field, with a password you choose, in:',
           'POST /api/v1/iam/email-verifications/confirm',
           '',
           'Only the most recently requested token is valid.',
