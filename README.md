@@ -1,6 +1,6 @@
 # Vexora Marketplace
 
-Multi-vendor marketplace planned as a Go modular monolith with Hexagonal architecture.
+Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is currently Go and is [moving to NestJS](docs/adr/006-nestjs-and-drizzle.md).
 
 The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration and email verification are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
 
@@ -22,6 +22,7 @@ Postgres and Redis publish ports only on `127.0.0.1`. Images use full patch vers
 
 ```sh
 make test   # Run Go tests
+make contract-test  # Check the HTTP API from outside; see contract-tests/README.md
 make run    # Start API after exporting DATABASE_URL and applying migrations
 make down   # Stop services; preserve named volumes
 ```
@@ -73,6 +74,7 @@ backend/
   internal/modules/iam/  # complete registration vertical slice
   internal/shared/    # configuration, database pool, logging, HTTP, errors
 deployments/docker-compose.yml
+contract-tests/       # language-independent HTTP API tests
 docs/adr/
 Makefile
 ```
@@ -91,6 +93,7 @@ Makefile
 - [IAM persistence and migrations](docs/adr/003-iam-persistence.md)
 - [Registration credentials and email identity](docs/adr/004-registration-credentials.md)
 - [Verification transactions and delivery semantics](docs/adr/005-email-verification.md)
+- [Move from Go to NestJS and Drizzle](docs/adr/006-nestjs-and-drizzle.md)
 
 ## Evolution log
 

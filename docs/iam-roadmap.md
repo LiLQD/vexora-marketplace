@@ -15,6 +15,10 @@ All endpoint paths below are relative to `/api/v1/iam`.
 | 7 | Platform roles | `PUT /admin/users/{id}/roles`, initial-admin CLI | Authentication |
 | 8 | Account lifecycle | `POST /me/deactivation`, `PUT /admin/users/{id}/status` | Authentication and authorization |
 
+## Platform migration
+
+The backend is moving from Go to NestJS under [ADR 006](adr/006-nestjs-and-drizzle.md). Features 1 and 2 are ported with unchanged behavior before feature 3 starts. Until cutover, Go-specific tools below describe the current backend; the product, security, and data decisions apply to both.
+
 ## Architecture and boundaries
 
 - Go modular monolith with Hexagonal module folders. Domain is stdlib only; application consumes domain ports. IAM owns the `iam` PostgreSQL schema. Other modules use internal DTO interfaces, without cross-module SQL or foreign keys.
