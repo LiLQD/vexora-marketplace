@@ -22,6 +22,7 @@ Postgres and Redis publish ports only on `127.0.0.1`. Images use full patch vers
 
 ```sh
 make test   # Run Go tests
+make nest-check     # Lint, type-check, test and build the NestJS port
 make contract-test  # Check the HTTP API from outside; see contract-tests/README.md
 make run    # Start API after exporting DATABASE_URL and applying migrations
 make down   # Stop services; preserve named volumes
@@ -74,6 +75,7 @@ backend/
   internal/modules/iam/  # complete registration vertical slice
   internal/shared/    # configuration, database pool, logging, HTTP, errors
 deployments/docker-compose.yml
+backend-nest/         # NestJS port in progress
 contract-tests/       # language-independent HTTP API tests
 docs/adr/
 Makefile
