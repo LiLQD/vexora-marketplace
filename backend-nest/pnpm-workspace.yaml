@@ -1,0 +1,5 @@
+# Optional native add-ons and scripts of Testcontainers' dependencies; not needed.
+allowBuilds:
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
