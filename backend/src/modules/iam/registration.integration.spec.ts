@@ -47,9 +47,7 @@ describe('registration with PostgreSQL', () => {
     const unreachable = await newApp('postgres://127.0.0.1:1/none');
     await expect(unreachable.init()).rejects.toThrow('database connectivity check failed');
     const unmigrated = await newApp();
-    await expect(unmigrated.init()).rejects.toThrow(
-      'IAM schema unavailable; run make migrate',
-    );
+    await expect(unmigrated.init()).rejects.toThrow('IAM schema unavailable; run make migrate');
     await unmigrated.close();
   });
 
