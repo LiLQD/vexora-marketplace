@@ -15,7 +15,7 @@ async function run(): Promise<void> {
     process.once('SIGTERM', () => resolve());
   });
 
-  const app = await createApp(AppModule.forRoot(logger), logger);
+  const app = await createApp(AppModule.forRoot(config, logger), logger);
   const { host, port } = config.http;
   await (host === undefined ? app.listen(port) : app.listen(port, host));
   logger.info({ address: app.getHttpServer().address() }, 'HTTP server listening');

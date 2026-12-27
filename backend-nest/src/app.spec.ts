@@ -3,9 +3,9 @@ import { Agent, get, type Server } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { Controller, Get, type INestApplication, Module, Post } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { AppModule } from './app.module.js';
 import { createApp } from './app.js';
 import { AppError, type ErrorKind } from './shared/errors/app-error.js';
+import { FoundationModule } from './shared/foundation.module.js';
 import { shutdown } from './shared/http/shutdown.js';
 import { createLogger } from './shared/logging/logger.js';
 
@@ -38,7 +38,7 @@ class TestController {
     return {};
   }
 }
-@Module({ imports: [AppModule.forRoot(logger)], controllers: [TestController] })
+@Module({ imports: [FoundationModule.forRoot(logger)], controllers: [TestController] })
 class TestModule {}
 
 async function start(): Promise<{ app: INestApplication<Server>; url: string }> {
