@@ -11,8 +11,8 @@ set -a
 . ./.env
 set +a
 docker compose --env-file .env -f deployments/docker-compose.yml up -d --wait postgres mailpit
-make migrate-up
-make migrate-status
+make install
+make migrate
 make run
 ```
 
@@ -87,7 +87,7 @@ The account is `active`, with a verification timestamp. This persists across API
 
 Verification requests allow 10 attempts/minute/peer IP and 5/hour/normalized email. Confirmation allows 20 attempts/minute/peer IP. Each limiter tracks at most 10,000 keys; at capacity the oldest window is evicted, so filling the table cannot block other addresses or peers. Eviction can reset an old quota early; the 60-second database cooldown still limits successful sends per account. Email keys are hashed in limiter memory. Forwarded headers are ignored. Limits are per process and reset on restart; a reverse proxy shares its peer IP until a trusted-proxy policy is explicitly added. Because requests are unauthenticated, an attacker can exhaust an email address's local request quota and temporarily suppress legitimate resends.
 
-At most 16 email-request handlers can be in flight. For valid, admitted requests, processing has a two-second deadline; detached delivery bookkeeping has a 500ms deadline. Responses wait until a random 3–3.25 second floor after body validation, including unknown accounts and provider failures. Cancellation interrupts processing/padding. This reduces normal timing differences; it does not guarantee constant network timing under scheduling delays, outages, or overload. Registration already intentionally reveals duplicate emails.
+At most 16 email-request handlers can be in flight. For valid, admitted requests, processing has a two-second deadline; separate delivery bookkeeping has a 500ms deadline. Responses wait until a random 3–3.25 second floor after body validation, including unknown accounts and provider failures. If the client disconnects, padding stops, but the work still finishes within these limits. This reduces normal timing differences; it does not guarantee constant network timing under scheduling delays, outages, or overload. Registration already intentionally reveals duplicate emails.
 
 Failed requests still return the generic 202. The warning log includes only a fixed `stage`: `reserve` (database), `delivery` (SMTP), `finish` (bookkeeping), `delivery_and_finish`, or `other`. Confirmation returns 503 `database_unavailable` when PostgreSQL is unreachable.
 
@@ -97,15 +97,13 @@ There is no atomic commit across PostgreSQL and SMTP, no durable delivery worker
 
 Verification proves mailbox possession, not who chose the account password. Ignore unsolicited verification emails. Pre-registration/account pre-hijacking and password recovery require review before a public production login launch; this feature does not silently change credentials. No privileged actions or sessions are issued here.
 
-Mailpit necessarily stores raw tokens inside captured messages. Keep it local, restrict workstation access, and clear test messages when finished. Production delivery remains behind the EmailSender interface and requires separate operational validation. Tests never send messages to external recipients.
-
-Goose down migration 2 drops verification tokens and resets active users to pending verification; it is destructive and intended only for disposable databases. The existing migration 1 is unchanged.
+Mailpit necessarily stores raw tokens inside captured messages. Keep it local, restrict workstation access, and clear test messages when finished. Production delivery remains behind the `VerificationSender` interface and requires separate operational validation. Tests never send messages to external recipients.
 
 ## Tests and references
 
-Run `make test`, `make test-integration`, and `make test-race`; Docker is required for isolated PostgreSQL and Mailpit integration tests. The documented `IAM_TEST_HOST_NETWORK=1 TESTCONTAINERS_RYUK_DISABLED=true` test fallback still applies to Linux hosts lacking bridge/veth support. Tests terminate their own containers.
+Run `make check` and `make contract-test`. Both need Docker for isolated PostgreSQL and Mailpit containers, which the tests remove.
 
-Coverage includes invalid/expired/consumed/superseded/failed tokens, concurrent issuance and confirmation, resend-versus-confirm races, transactional rollback, SMTP failures and retries, absence of a DB lock during SMTP, generic responses/padding, slow uploads, cancellation, SMTP certificate verification, and token-free logs. No lint target is configured. Benchmarks remain deferred until IAM completion.
+Coverage includes invalid/expired/consumed/superseded/failed tokens, concurrent issuance and confirmation, resend-versus-confirm races, transactional rollback, SMTP failures and retries, absence of a DB lock during SMTP, generic responses/padding, slow uploads, time limits, SMTP certificate verification, and token-free logs. Benchmarks remain deferred until IAM completion.
 
 - [API contract](openapi.yaml)
 - [ADR 005](adr/005-email-verification.md)

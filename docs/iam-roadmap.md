@@ -17,16 +17,16 @@ All endpoint paths below are relative to `/api/v1/iam`.
 
 ## Platform migration
 
-The backend is moving from Go to NestJS under [ADR 006](adr/006-nestjs-and-drizzle.md). Features 1 and 2 are ported with unchanged behavior before feature 3 starts. Until cutover, Go-specific tools below describe the current backend; the product, security, and data decisions apply to both.
+The backend moved from Go to NestJS under [ADR 006](adr/006-nestjs-and-drizzle.md). Features 1 and 2 were ported with unchanged behavior. The product, security, and data decisions did not change.
 
 ## Architecture and boundaries
 
-- Go modular monolith with Hexagonal module folders. Domain is stdlib only; application consumes domain ports. IAM owns the `iam` PostgreSQL schema. Other modules use internal DTO interfaces, without cross-module SQL or foreign keys.
-- pgx/v5 and sqlc for PostgreSQL adapters; goose for explicit, versioned migrations. Use the existing Compose PostgreSQL for development and isolated testcontainers-go PostgreSQL containers for integration tests.
+- NestJS modular monolith with Hexagonal module folders. Domain uses plain TypeScript and Node.js built-ins only; application consumes domain ports. IAM owns the `iam` PostgreSQL schema. Other modules use internal DTO interfaces, without cross-module SQL or foreign keys.
+- Drizzle with `pg` for PostgreSQL adapters; explicit, versioned SQL migrations. Use the existing Compose PostgreSQL for development and isolated Testcontainers PostgreSQL containers for integration tests.
 - PostgreSQL-backed opaque sessions. Store only hashed session secrets. Production browser cookies are Secure, HttpOnly, SameSite=Lax; protect state changes against CSRF. Implement this with feature 3, not registration.
 - Argon2id password hashes with independent cryptographic salts and encoded algorithm parameters. Baseline: 19 MiB, two iterations, one lane. Passwords: 15–128 Unicode characters, no trimming or composition rules, versioned common-password blocklist.
 - Canonical email: surrounding whitespace removed, entire ASCII address lowercased, no provider-specific transformations. Database uniqueness is authoritative. Registration returns 409 for an existing email, intentionally exposing account existence; recovery requests use generic responses.
-- UUID identifiers, UTC timestamps, request IDs carried through context and logs. Never log passwords, hashes, session secrets, or verification/recovery tokens.
+- UUID identifiers, UTC timestamps, request IDs carried through requests and logs. Never log passwords, hashes, session secrets, or verification/recovery tokens.
 - Single-use expiring verification/recovery tokens stored hashed and consumed atomically. Credential recovery revokes sessions; suspension blocks authentication immediately.
 - Platform user/admin authorization belongs to IAM; storefront ownership and seller approval belong to vendor. Ordinary registrations cannot request privileges.
 - Do not add Redis without a concrete requirement. No JWT, Kafka, distributed locking, OAuth, MFA, external identity provider, or frontend work is included in this approved scope.
@@ -41,10 +41,10 @@ Create each table only with its feature: `iam.users`, `iam.email_verifications`,
 
 Feature 1 uses branch `feat/iam-registration`. `POST /api/v1/iam/registrations` must create a `pending_verification` account in PostgreSQL through the running API, returning only ID, canonical email, status, and UTC creation time. No email, session, login, privileged role assignment, or later IAM endpoint is added yet.
 
-Include schema/migrations, sqlc source and generated queries, real hashing, HTTP validation, centralized errors, bounded hashing and request throttling, tests, OpenAPI, and local setup. Confirm persistence after an API restart. Make small Conventional Commits on this one branch and open one PR; never merge it.
+Include schema/migrations, real hashing, HTTP validation, centralized errors, bounded hashing and request throttling, tests, OpenAPI, and local setup. Confirm persistence after an API restart. Make small Conventional Commits on this one branch and open one PR; never merge it.
 
 Resume by checking the actual branch/PR state and this ordered roadmap. Feature 1 was merged in PR #3. Feature 2 was merged in PR #4; see [its API flow and limitations](email-verification.md). Feature 3 is next, once its scope is confirmed. Do not treat this roadmap as authorization to implement later features prematurely.
 
 ## Approved feature 2 amendments
 
-32-byte random base64url tokens, SHA-256 storage, 30-minute expiry, 60-second resend cooldown, bounded per-IP/per-normalized-email limits, explicit concurrent resend invalidation, and atomic PostgreSQL consumption/activation. SMTP runs outside transactions behind EmailSender. Failed deliveries allow retries. Generic responses and timing mitigation apply. Mailpit ports are localhost-only, and curl/Postman is sufficient without a frontend. Never log raw tokens, token-containing email bodies, or SMTP credentials. Document V1 reliability limits. No queue, outbox, Redis, login, sessions, frontend, or benchmarks in this PR.
+32-byte random base64url tokens, SHA-256 storage, 30-minute expiry, 60-second resend cooldown, bounded per-IP/per-normalized-email limits, explicit concurrent resend invalidation, and atomic PostgreSQL consumption/activation. SMTP runs outside transactions behind a sender port. Failed deliveries allow retries. Generic responses and timing mitigation apply. Mailpit ports are localhost-only, and curl/Postman is sufficient without a frontend. Never log raw tokens, token-containing email bodies, or SMTP credentials. Document V1 reliability limits. No queue, outbox, Redis, login, sessions, frontend, or benchmarks in this PR.

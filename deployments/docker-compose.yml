@@ -25,6 +25,8 @@ services:
       - "127.0.0.1:${MAILPIT_HTTP_PORT:-8025}:8025"
     environment:
       MP_MAX_MESSAGES: 100
+      # A slow reverse DNS lookup would use up the API's two-second delivery limit.
+      MP_SMTP_DISABLE_RDNS: "true"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 5s

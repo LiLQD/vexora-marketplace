@@ -1,0 +1,47 @@
+import type { OnModuleInit } from '@nestjs/common';
+import { DatabaseError } from 'pg';
+import {
+  driverError,
+  translateDatabaseError,
+} from '../../../../shared/database/database.errors.js';
+import type { Database } from '../../../../shared/database/database.js';
+import { AppError } from '../../../../shared/errors/app-error.js';
+import type { User, UserRepository } from '../../domain/user.js';
+import { users } from './schema.js';
+
+export class PostgresUserRepository implements UserRepository, OnModuleInit {
+  constructor(private readonly database: Database) {}
+
+  /** Stops startup when migrations have not been applied. */
+  async onModuleInit(): Promise<void> {
+    try {
+      await this.database.orm.select().from(users).limit(0);
+    } catch (error) {
+      const cause = driverError(error);
+      throw new Error('IAM schema unavailable; run make migrate', { cause });
+    }
+  }
+
+  async create(email: string, passwordHash: string): Promise<User> {
+    try {
+      const [user] = await this.database.orm
+        .insert(users)
+        .values({ email, passwordHash })
+        .returning({
+          id: users.id,
+          email: users.email,
+          status: users.status,
+          createdAt: users.createdAt,
+        });
+      return user!;
+    } catch (error) {
+      const cause = driverError(error);
+      if (cause instanceof DatabaseError && cause.constraint === 'iam_users_email_key') {
+        const message = 'An account with this email already exists';
+        throw new AppError('conflict', 'email_exists', message, { cause });
+      }
+      const message = 'Registration is temporarily unavailable';
+      throw translateDatabaseError(error, 'insert IAM user', message);
+    }
+  }
+}
