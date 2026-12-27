@@ -14,7 +14,7 @@ Rewrite the backend in NestJS 12 with strict TypeScript on Node.js 26 LTS. Keep 
 
 Use Drizzle with `pg` for data access. Use its query builder by default, small parameterized `sql` fragments for database time and intervals, and full SQL only where the builder cannot express a query. Never pass input to `sql.raw()`. Prisma was considered: it is better known and has more polished tooling, but the locking and cooldown queries would need raw SQL.
 
-Keep reviewed SQL migrations and reuse the existing statements. Drizzle has its own migration history and no down migrations, so recreate local databases at cutover. This assumes there is no deployed database; if one exists before cutover, plan an explicit handover from goose history.
+Keep reviewed SQL migrations and reuse the existing statements. Drizzle has its own migration history and no down migrations, so disposable local databases can be recreated at cutover. The product is unreleased, but one real user account exists and must be preserved. Before cutover, back up its database, record the already-applied migrations in Drizzle's history without re-running them, and rehearse this on a restored copy.
 
 Port behavior without changing it. `contract-tests/` checks the HTTP contract through a running API and does not depend on the implementation language. It must pass against Go before the port starts and against NestJS before Go is removed. Build in `backend-nest/`, then rename it to `backend/` when Go is deleted. The tag `go-final` marks the last Go version on `main`.
 
