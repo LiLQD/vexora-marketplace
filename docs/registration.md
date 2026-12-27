@@ -45,7 +45,7 @@ Goose is pinned through backend/go.mod and used by `cmd/migrate`; no separately 
 - Normalize email by trimming surrounding whitespace and lowercasing the whole address. ASCII addresses only, at most 254 bytes total and 64 in the local part; no display names, comments, quoted local parts, or IP-literal hosts.
 - Passwords are 15–128 Unicode code points; preserve spaces and bytes. The versioned, original curated blocklist lives in `backend/internal/modules/iam/infrastructure/password/common-passwords.txt`; it is a small baseline, not a comprehensive breached-password corpus.
 - Hash with Argon2id v19, m=19456 KiB, t=2, p=1, random 16-byte salt, and 32-byte output. Store PHC encoding only. At most two concurrent hashes per process; overload returns 503.
-- Five attempts per minute per peer IP using fixed windows, with at most 10,000 tracked peers. Expired entries are reclaimed at capacity. Forwarded headers are ignored. This per-process limiter resets on restart; behind a reverse proxy all requests share its peer IP until an explicit trusted-proxy policy is added.
+- Five attempts per minute per peer IP using fixed windows, with at most 10,000 tracked peers. At capacity the oldest window is evicted, so a full table never rejects new peers. Forwarded headers are ignored. This per-process limiter resets on restart; behind a reverse proxy all requests share its peer IP until an explicit trusted-proxy policy is added.
 - Errors use JSON `{ "error": { "code", "message", "request_id", "fields"? } }`. Input errors are 400/413/415/422, duplicates 409, throttling 429, temporary failures 503, and unexpected failures 500. 429/503 include Retry-After. See OpenAPI for codes.
 - Request IDs reach response headers and contextual request logs. Never log request bodies, passwords, hashes, or DATABASE_URL. Use HTTPS outside local development.
 
@@ -62,7 +62,7 @@ make sqlc                 # pinned sqlc v1.31.1; first run downloads/builds it
 git diff --exit-code -- backend/internal/modules/iam/infrastructure/postgres/sqlc
 ```
 
-Tests use fake repositories in application tests and actual goose migrations, generated queries, real hashing, and isolated databases in integration tests. No integration test uses the local development database. Concurrent tests cover hashing, throttling, repository uniqueness, and HTTP duplicate requests. Docker failures fail tests rather than skip them. No lint target is configured.
+Tests use fake repositories in application tests and actual goose migrations, generated queries, real hashing, and isolated databases in integration tests. No integration test uses the local development database. Concurrent tests cover hashing, throttling, repository uniqueness, and HTTP duplicate requests. Docker failures fail tests rather than skip them. GitHub Actions runs vet, unit, and race/integration tests on every pull request. No lint target is configured.
 
 On Linux hosts lacking bridge/veth support, an explicit test-only fallback still starts fresh containers with loopback-only random ports:
 

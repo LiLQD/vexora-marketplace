@@ -1,18 +1,23 @@
 package iamhttp
 
 import (
+	"container/list"
 	"net"
 	"sync"
 	"time"
 )
 
+const maxTrackedKeys = 10000
+
 type window struct {
+	key   string
 	start time.Time
 	count int
 }
 type limiter struct {
 	mu       sync.Mutex
-	clients  map[string]window
+	clients  map[string]*list.Element
+	order    *list.List // *window values, oldest window start first
 	limit    int
 	duration time.Duration
 }
@@ -20,10 +25,10 @@ type limiter struct {
 func newLimiter() *limiter { return newWindowLimiter(5, time.Minute) }
 
 func newWindowLimiter(limit int, duration time.Duration) *limiter {
-	return &limiter{clients: make(map[string]window), limit: limit, duration: duration}
+	return &limiter{clients: make(map[string]*list.Element), order: list.New(), limit: limit, duration: duration}
 }
 
-// Fixed windows: five requests per minute/IP; at most 10,000 tracked IPs.
+// Fixed windows: five requests per minute/IP; at most maxTrackedKeys tracked IPs.
 // Use the peer address only. Forwarded headers are untrusted.
 func (l *limiter) allow(remote string, now time.Time) bool {
 	host, _, err := net.SplitHostPort(remote)
@@ -33,27 +38,28 @@ func (l *limiter) allow(remote string, now time.Time) bool {
 	return l.allowKey(host, now)
 }
 
-func (l *limiter) allowKey(host string, now time.Time) bool {
+// At capacity, evict the oldest window rather than reject new keys: otherwise
+// anyone able to fill the table could lock out every untracked client.
+func (l *limiter) allowKey(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	current, exists := l.clients[host]
-	if !exists && len(l.clients) >= 10000 {
-		for key, v := range l.clients {
-			if now.Sub(v.start) >= l.duration {
-				delete(l.clients, key)
-			}
+	if element, ok := l.clients[key]; ok {
+		current := element.Value.(*window)
+		if now.Sub(current.start) >= l.duration {
+			current.start, current.count = now, 0
+			l.order.MoveToBack(element)
 		}
-		if len(l.clients) >= 10000 {
+		if current.count >= l.limit {
 			return false
 		}
+		current.count++
+		return true
 	}
-	if !exists || now.Sub(current.start) >= l.duration {
-		current = window{start: now}
+	if len(l.clients) >= maxTrackedKeys {
+		oldest := l.order.Front()
+		delete(l.clients, oldest.Value.(*window).key)
+		l.order.Remove(oldest)
 	}
-	if current.count >= l.limit {
-		return false
-	}
-	current.count++
-	l.clients[host] = current
+	l.clients[key] = l.order.PushBack(&window{key: key, start: now, count: 1})
 	return true
 }

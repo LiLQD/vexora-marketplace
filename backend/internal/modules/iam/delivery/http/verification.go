@@ -76,7 +76,7 @@ func (h *VerificationHandler) requestVerification(w http.ResponseWriter, r *http
 	cancel()
 	if err != nil {
 		// No raw adapter errors: providers may include SMTP secrets or message content.
-		h.log.WarnContext(r.Context(), "Email verification request could not complete")
+		h.log.WarnContext(r.Context(), "Email verification request could not complete", "stage", application.VerificationFailureStage(err))
 	}
 	timer := time.NewTimer(time.Until(floor))
 	defer timer.Stop()

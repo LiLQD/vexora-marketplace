@@ -96,7 +96,7 @@ paths:
         processing budget, 500ms cleanup budget, and a random 3–3.25 second
         response floor after body validation; network timing is not guaranteed
         indistinguishable. Per process: 10 requests/minute/IP, 5/hour/normalized
-        email, 10000 tracked keys per limiter, and 16 in-flight padded requests.
+        email, 10000 tracked keys per limiter (oldest evicted), and 16 in-flight padded requests.
         Maximum body 1024 bytes; unknown/duplicate fields and trailing JSON are rejected.
       security: []
       parameters:
@@ -231,7 +231,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Throttled:
-      description: 'rate_limited: peer IP, email quota, or bounded client table capacity reached'
+      description: 'rate_limited: peer IP or email quota reached'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}

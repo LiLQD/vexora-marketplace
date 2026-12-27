@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"time"
 
 	"github.com/LiLQD/vexora-marketplace/backend/internal/modules/iam/domain"
@@ -30,14 +28,7 @@ func (r *Repository) Create(ctx context.Context, email, passwordHash string) (do
 		if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "iam_users_email_key" {
 			return domain.User{}, &apperror.Error{Kind: "conflict", Code: "email_exists", Message: "An account with this email already exists", Cause: err}
 		}
-		var connection *pgconn.ConnectError
-		var network net.Error
-		unavailable := errors.Is(err, context.DeadlineExceeded) || errors.As(err, &connection) || errors.As(err, &network) ||
-			errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || pgconn.SafeToRetry(err)
-		if errors.As(err, &pg) {
-			unavailable = unavailable || len(pg.Code) >= 2 && pg.Code[:2] == "08" || pg.Code == "57P01" || pg.Code == "57P02" || pg.Code == "57P03"
-		}
-		if unavailable {
+		if unavailable(err) {
 			return domain.User{}, &apperror.Error{Kind: "unavailable", Code: "database_unavailable", Message: "Registration is temporarily unavailable", Cause: err}
 		}
 		return domain.User{}, fmt.Errorf("insert IAM user: %w", err)

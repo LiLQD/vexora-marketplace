@@ -65,6 +65,10 @@ func TestGenericVerificationResponses(t *testing.T) {
 			if time.Since(start) < h.responseFloor || w.Code != 202 {
 				t.Fatalf("response not padded/generic: %d %s", w.Code, w.Body.String())
 			}
+			stage := map[string]string{"SMTP failure": "delivery", "database failure": "reserve"}[name]
+			if stage != "" && !strings.Contains(output.String(), `"stage":"`+stage+`"`) {
+				t.Fatalf("missing failure stage %q: %s", stage, output.String())
+			}
 			if expected == "" {
 				expected = w.Body.String()
 			}
