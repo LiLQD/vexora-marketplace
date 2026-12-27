@@ -38,38 +38,83 @@ function parsed<T>(parse: (value: string) => T | undefined, message: string) {
   };
 }
 
-const environment = z.object({
-  HTTP_ADDR: z
-    .string()
-    .default('127.0.0.1:8080')
-    .transform(parsed(parseAddress, 'must be host:port with a port between 1 and 65535')),
-  LOG_LEVEL: z
-    .string()
-    .default('INFO')
-    .transform((value) => value.toLowerCase())
-    .pipe(z.enum(['debug', 'info', 'warn', 'error'], 'must be DEBUG, INFO, WARN, or ERROR')),
-  SHUTDOWN_TIMEOUT: z
-    .string()
-    .default('10s')
-    .transform(parsed(parseDuration, 'must be a duration such as 10s or 1m30s'))
-    // setTimeout() overflows above this and would fire immediately.
-    .refine((ms) => ms > 0 && ms < 2 ** 31, 'must be positive and below 24 days'),
-  DATABASE_URL: z
-    .string('is required')
-    .refine(isPostgresUrl, 'must be a PostgreSQL URL with a host'),
-  DATABASE_MAX_CONNS: z
-    .string()
-    .default('10')
-    .refine((value) => /^\d+$/.test(value), 'must be a whole number')
-    .transform(Number)
-    .refine((value) => value >= 1 && value <= 100, 'must be between 1 and 100'),
-});
+function isLoopback(host: string): boolean {
+  return host === 'localhost' || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+function parseSmtpAddress(value: string): { host: string; port: number } | undefined {
+  const address = parseAddress(value);
+  return address?.host === undefined ? undefined : { host: address.host, port: address.port };
+}
+
+const environment = z
+  .object({
+    HTTP_ADDR: z
+      .string()
+      .default('127.0.0.1:8080')
+      .transform(parsed(parseAddress, 'must be host:port with a port between 1 and 65535')),
+    LOG_LEVEL: z
+      .string()
+      .default('INFO')
+      .transform((value) => value.toLowerCase())
+      .pipe(z.enum(['debug', 'info', 'warn', 'error'], 'must be DEBUG, INFO, WARN, or ERROR')),
+    SHUTDOWN_TIMEOUT: z
+      .string()
+      .default('10s')
+      .transform(parsed(parseDuration, 'must be a duration such as 10s or 1m30s'))
+      // setTimeout() overflows above this and would fire immediately.
+      .refine((ms) => ms > 0 && ms < 2 ** 31, 'must be positive and below 24 days'),
+    DATABASE_URL: z
+      .string('is required')
+      .refine(isPostgresUrl, 'must be a PostgreSQL URL with a host'),
+    DATABASE_MAX_CONNS: z
+      .string()
+      .default('10')
+      .refine((value) => /^\d+$/.test(value), 'must be a whole number')
+      .transform(Number)
+      .refine((value) => value >= 1 && value <= 100, 'must be between 1 and 100'),
+    SMTP_ADDR: z
+      .string()
+      .default('127.0.0.1:1025')
+      .transform(parsed(parseSmtpAddress, 'must be host:port')),
+    SMTP_FROM: z
+      .string()
+      .default('no-reply@vexora.local')
+      // A plain address: display names, lists, and header injection are rejected.
+      .refine(
+        (value) => /^[^\s@<>()[\]",:;\\]+@[A-Za-z0-9.-]+$/.test(value),
+        'must be a plain email address',
+      ),
+    SMTP_TLS: z.enum(['none', 'starttls'], 'must be starttls or none').default('none'),
+    SMTP_USERNAME: z.string().default(''),
+    SMTP_PASSWORD: z.string().default(''),
+  })
+  .superRefine((values, ctx) => {
+    const problem = (key: string, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [key], message });
+    if ((values.SMTP_USERNAME === '') !== (values.SMTP_PASSWORD === '')) {
+      problem('SMTP_USERNAME', 'and SMTP_PASSWORD must be set together');
+    }
+    if (
+      values.SMTP_TLS === 'none' &&
+      (!isLoopback(values.SMTP_ADDR.host) || values.SMTP_USERNAME)
+    ) {
+      problem('SMTP_TLS', 'must be starttls unless the server is on loopback without credentials');
+    }
+  });
 
 export type Config = {
   http: { host: string | undefined; port: number };
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   shutdownTimeoutMs: number;
   database: { url: string; maxConnections: number };
+  smtp: {
+    host: string;
+    port: number;
+    from: string;
+    startTls: boolean;
+    credentials: { user: string; pass: string } | undefined;
+  };
 };
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -85,5 +130,13 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     logLevel: values.LOG_LEVEL,
     shutdownTimeoutMs: values.SHUTDOWN_TIMEOUT,
     database: { url: values.DATABASE_URL, maxConnections: values.DATABASE_MAX_CONNS },
+    smtp: {
+      ...values.SMTP_ADDR,
+      from: values.SMTP_FROM,
+      startTls: values.SMTP_TLS === 'starttls',
+      credentials: values.SMTP_USERNAME
+        ? { user: values.SMTP_USERNAME, pass: values.SMTP_PASSWORD }
+        : undefined,
+    },
   };
 }

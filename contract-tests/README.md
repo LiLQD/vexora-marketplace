@@ -8,10 +8,10 @@ Requires Linux, Docker, Node.js 26, pnpm, and the toolchain of the backend under
 make contract-test
 ```
 
-The NestJS backend is being ported, so only the foundation and registration tests apply to it so far. Install its dependencies first with `make nest-install`:
+The full suite also runs against the NestJS backend. Install its dependencies first with `make nest-install`:
 
 ```sh
-make contract-test CONTRACT_TARGET=nest CONTRACT_TESTS='tests/foundation.test.ts tests/registration.test.ts'
+make contract-test CONTRACT_TARGET=nest
 ```
 
 Each test file builds the backend and starts its own API, PostgreSQL, and Mailpit on random loopback ports, then removes them. Your development database and `.env` are not used. If the run is killed abruptly, remove leftovers with:

@@ -7,6 +7,19 @@ const defaults = {
   logLevel: 'info',
   shutdownTimeoutMs: 10_000,
   database: { url: DATABASE_URL, maxConnections: 10 },
+  smtp: {
+    host: '127.0.0.1',
+    port: 1025,
+    from: 'no-reply@vexora.local',
+    startTls: false,
+    credentials: undefined,
+  },
+};
+const remoteSmtp = {
+  SMTP_ADDR: 'smtp.example.com:587',
+  SMTP_TLS: 'starttls',
+  SMTP_USERNAME: 'user',
+  SMTP_PASSWORD: 'secret',
 };
 
 describe('loadConfig', () => {
@@ -21,12 +34,28 @@ describe('loadConfig', () => {
         DATABASE_MAX_CONNS: '100',
       },
       {
+        ...defaults,
         http: { host: '::1', port: 9000 },
         logLevel: 'debug',
         shutdownTimeoutMs: 2000,
         database: { url: DATABASE_URL, maxConnections: 100 },
       },
     ],
+    [
+      'remote SMTP',
+      remoteSmtp,
+      {
+        ...defaults,
+        smtp: {
+          ...defaults.smtp,
+          host: 'smtp.example.com',
+          port: 587,
+          startTls: true,
+          credentials: { user: 'user', pass: 'secret' },
+        },
+      },
+    ],
+    ['empty credentials', { SMTP_USERNAME: '', SMTP_PASSWORD: '' }, defaults],
     ['every interface', { HTTP_ADDR: ':80' }, { ...defaults, http: { host: undefined, port: 80 } }],
     [
       'compound duration',
@@ -59,10 +88,27 @@ describe('loadConfig', () => {
     ['DATABASE_MAX_CONNS', '101'],
     ['DATABASE_MAX_CONNS', '1.5'],
     ['DATABASE_MAX_CONNS', ''],
+    ['SMTP_ADDR', 'missing-port'],
+    ['SMTP_ADDR', ':25'],
+    ['SMTP_FROM', 'Vexora <no-reply@example.com>'],
+    ['SMTP_FROM', 'user@example.com\r\nBcc: other@example.com'],
+    ['SMTP_FROM', 'a@example.com,b@example.com'],
+    ['SMTP_TLS', 'ssl'],
   ])('rejects %s=%s', (key, value) => {
     expect(() => loadConfig({ DATABASE_URL, [key]: value })).toThrow(
       `invalid configuration: ${key}`,
     );
+  });
+
+  it.each([
+    ['remote plaintext', { SMTP_ADDR: 'smtp.example.com:25' }],
+    ['lookalike loopback', { SMTP_ADDR: '127.0.0.1.example.com:25' }],
+    ['plaintext credentials', { SMTP_USERNAME: 'user', SMTP_PASSWORD: 'hunter2' }],
+    ['a username alone', { ...remoteSmtp, SMTP_PASSWORD: '' }],
+    ['a password alone', { ...remoteSmtp, SMTP_USERNAME: '', SMTP_PASSWORD: 'hunter2' }],
+  ])('rejects SMTP with %s', (_name, env) => {
+    expect(() => loadConfig({ DATABASE_URL, ...env })).toThrow(/^invalid configuration: SMTP_/);
+    expect(() => loadConfig({ DATABASE_URL, ...env })).not.toThrow(/hunter2/);
   });
 
   it('does not repeat rejected values', () => {

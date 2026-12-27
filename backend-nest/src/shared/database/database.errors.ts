@@ -12,7 +12,7 @@ export function driverError(error: unknown): unknown {
 
 // Failures raised by pg itself; they have no SQLSTATE or system error code.
 const DRIVER_OUTAGE =
-  /^(timeout exceeded when trying to connect|Connection terminated|Query read timeout|Client has encountered a connection error)/;
+  /^(timeout exceeded when trying to connect|Connection terminated|Query read timeout|Client has encountered a connection error|Client was closed)/;
 
 /** Reports temporary failures that a caller may retry. */
 export function isUnavailable(error: unknown): boolean {
@@ -23,7 +23,9 @@ export function isUnavailable(error: unknown): boolean {
       ['53300', '57014', '57P01', '57P02', '57P03'].includes(code) // full, timed out, or restarting
     );
   }
+  // DOMException from AbortSignal.timeout(), which is an Error in Node.js.
   if (!(error instanceof Error)) return false;
+  if (error.name === 'TimeoutError') return true;
   // Connecting to a name with several addresses fails with an AggregateError.
   if (error instanceof AggregateError) return error.errors.some(isUnavailable);
   return 'syscall' in error || DRIVER_OUTAGE.test(error.message);
