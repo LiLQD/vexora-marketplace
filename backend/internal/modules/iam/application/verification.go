@@ -2,12 +2,32 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/LiLQD/vexora-marketplace/backend/internal/modules/iam/domain"
 	"github.com/LiLQD/vexora-marketplace/backend/internal/shared/apperror"
 )
+
+// verificationError records which stage failed so callers can log a fixed,
+// safe category instead of the underlying error.
+type verificationError struct {
+	stage string
+	err   error
+}
+
+func (e *verificationError) Error() string { return e.err.Error() }
+func (e *verificationError) Unwrap() error { return e.err }
+
+// VerificationFailureStage returns a fixed category that is safe to log.
+func VerificationFailureStage(err error) string {
+	var failure *verificationError
+	if errors.As(err, &failure) {
+		return failure.stage
+	}
+	return "other"
+}
 
 type RequestVerification struct {
 	repository domain.VerificationRepository
@@ -28,7 +48,7 @@ func (uc *RequestVerification) Execute(ctx context.Context, email string) error 
 	token, digest := domain.NewVerificationToken()
 	reserved, err := uc.repository.ReserveVerification(ctx, email, digest)
 	if err != nil {
-		return fmt.Errorf("reserve email verification: %w", err)
+		return &verificationError{"reserve", fmt.Errorf("reserve email verification: %w", err)}
 	}
 	if !reserved {
 		return nil
@@ -40,10 +60,14 @@ func (uc *RequestVerification) Execute(ctx context.Context, email string) error 
 	finishErr := uc.repository.FinishVerificationDelivery(finishCtx, digest, deliveryErr == nil)
 	// Do not return arbitrary provider errors: they may contain credentials or raw tokens.
 	if deliveryErr != nil {
-		return &apperror.Error{Kind: "unavailable", Code: "verification_delivery_failed", Message: "Verification delivery failed"}
+		stage := "delivery"
+		if finishErr != nil {
+			stage = "delivery_and_finish"
+		}
+		return &verificationError{stage, &apperror.Error{Kind: "unavailable", Code: "verification_delivery_failed", Message: "Verification delivery failed"}}
 	}
 	if finishErr != nil {
-		return fmt.Errorf("finish verification delivery: %w", finishErr)
+		return &verificationError{"finish", fmt.Errorf("finish verification delivery: %w", finishErr)}
 	}
 	return nil
 }

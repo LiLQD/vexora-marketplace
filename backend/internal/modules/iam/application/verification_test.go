@@ -34,7 +34,7 @@ func (f fakeEmailSender) SendVerification(ctx context.Context, email, token stri
 	return f.send(ctx, email, token)
 }
 func TestRequestVerification(t *testing.T) {
-	for _, name := range []string{"sent", "ineligible", "cooldown", "database failure", "SMTP failure", "cancel during SMTP", "bookkeeping failure", "invalid email", "cancel before reservation"} {
+	for _, name := range []string{"sent", "ineligible", "cooldown", "database failure", "SMTP failure", "cancel during SMTP", "bookkeeping failure", "SMTP and bookkeeping failure", "invalid email", "cancel before reservation"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -64,10 +64,10 @@ func TestRequestVerification(t *testing.T) {
 					if _, ok := got.Deadline(); !ok {
 						t.Fatal("cleanup has no deadline")
 					}
-					if sent != (name != "SMTP failure" && name != "cancel during SMTP") {
+					if sent != (name != "SMTP failure" && name != "SMTP and bookkeeping failure" && name != "cancel during SMTP") {
 						t.Fatal("incorrect delivery state")
 					}
-					if name == "bookkeeping failure" {
+					if name == "bookkeeping failure" || name == "SMTP and bookkeeping failure" {
 						return failure
 					}
 					return nil
@@ -82,7 +82,7 @@ func TestRequestVerification(t *testing.T) {
 				if name == "cancel during SMTP" {
 					cancel()
 				}
-				if name == "SMTP failure" || name == "cancel during SMTP" {
+				if name == "SMTP failure" || name == "SMTP and bookkeeping failure" || name == "cancel during SMTP" {
 					return errors.New("echoed secret-token SMTP-password")
 				}
 				return nil
@@ -94,6 +94,10 @@ func TestRequestVerification(t *testing.T) {
 			err := NewRequestVerification(repository, sender).Execute(ctx, email)
 			if err != nil && strings.Contains(err.Error(), "secret-token") {
 				t.Fatal("SMTP secret leaked")
+			}
+			stages := map[string]string{"database failure": "reserve", "SMTP failure": "delivery", "cancel during SMTP": "delivery", "SMTP and bookkeeping failure": "delivery_and_finish", "bookkeeping failure": "finish"}
+			if want, ok := stages[name]; ok && VerificationFailureStage(err) != want {
+				t.Fatalf("stage=%q want=%q", VerificationFailureStage(err), want)
 			}
 			switch name {
 			case "sent":
@@ -112,7 +116,7 @@ func TestRequestVerification(t *testing.T) {
 				if !errors.Is(err, failure) || sends != 0 {
 					t.Fatal(err)
 				}
-			case "SMTP failure", "cancel during SMTP":
+			case "SMTP failure", "SMTP and bookkeeping failure", "cancel during SMTP":
 				var app *apperror.Error
 				if !errors.As(err, &app) || app.Code != "verification_delivery_failed" || finishes != 1 {
 					t.Fatal(err)
