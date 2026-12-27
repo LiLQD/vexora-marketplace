@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/LiLQD/vexora-marketplace/backend/internal/modules/iam/infrastructure/postgres/sqlc"
+	"github.com/LiLQD/vexora-marketplace/backend/internal/shared/apperror"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -49,6 +50,13 @@ func (r *Repository) FinishVerificationDelivery(ctx context.Context, digest [32]
 	return nil
 }
 func (r *Repository) ConfirmVerification(ctx context.Context, digest [32]byte) (bool, error) {
+	confirmed, err := r.confirmVerification(ctx, digest)
+	if err != nil && unavailable(err) {
+		return false, &apperror.Error{Kind: "unavailable", Code: "database_unavailable", Message: "Verification is temporarily unavailable", Cause: err}
+	}
+	return confirmed, err
+}
+func (r *Repository) confirmVerification(ctx context.Context, digest [32]byte) (bool, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("begin verification confirmation: %w", err)
