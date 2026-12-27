@@ -5,11 +5,11 @@ const PASSWORD = 'a unique long passphrase';
 const FORMAT = /^\$argon2id\$v=19\$m=19456,t=2,p=1\$([A-Za-z0-9+/]{22})\$[A-Za-z0-9+/]{43}$/;
 
 describe('encodeHash', () => {
-  // Expected keys come from golang.org/x/crypto/argon2, which the Go backend uses.
+  // Expected keys come from golang.org/x/crypto/argon2, used by the original Go backend (tag go-final).
   it.each([
     [PASSWORD, 'EvYPbRwPSlWC6cC1y5RpI4e66KHYxNOlLji2vEClAcw'],
     ['  mật khẩu 🔑 dài  ', 'Wkmfz2yI6HMNHmIDPd7ILGdP9+eXP8dtInQosYeu6PE'],
-  ])('matches the Go backend for "%s"', async (password, key) => {
+  ])('matches the reference implementation for "%s"', async (password, key) => {
     expect(await encodeHash(password, Buffer.from('0123456789abcdef'))).toBe(
       `$argon2id$v=19$m=19456,t=2,p=1$MDEyMzQ1Njc4OWFiY2RlZg$${key}`,
     );

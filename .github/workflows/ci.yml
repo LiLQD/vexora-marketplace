@@ -13,69 +13,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  unit:
-    name: Vet and unit tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: Vet, including integration tests
-        run: go vet -tags=integration ./...
-        working-directory: backend
-      - run: make test
-
-  race:
-    name: Race and integration tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      # Starts isolated PostgreSQL and Mailpit containers on the runner's Docker.
-      - run: make test-race
-
-  contract:
-    name: Contract tests (Go)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: contract-tests/package.json
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: pnpm
-          cache-dependency-path: contract-tests/pnpm-lock.yaml
-      - run: make contract-test
-
-  nest:
-    name: NestJS checks and contract tests
+  backend:
+    name: Backend checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with:
-          package_json_file: backend-nest/package.json
+          package_json_file: backend/package.json
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
           cache-dependency-path: |
-            backend-nest/pnpm-lock.yaml
+            backend/pnpm-lock.yaml
             contract-tests/pnpm-lock.yaml
-      - run: make nest-check
-      - run: make contract-test CONTRACT_TARGET=nest
+      - run: make check
+
+  contract:
+    name: Contract tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: backend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: |
+            backend/pnpm-lock.yaml
+            contract-tests/pnpm-lock.yaml
+      - run: make contract-test

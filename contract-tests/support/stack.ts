@@ -9,36 +9,22 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const root = resolve(import.meta.dirname, '../..');
-// Same opt-in as the Go integration tests, for Linux hosts without bridge/veth support.
+// Opt-in for Linux hosts without bridge/veth support.
 const hostNetwork = process.env.IAM_TEST_HOST_NETWORK === '1';
 
-type Command = { file: string; args: string[]; cwd: string };
-type Target = { build(out: string): Command[]; migrate(out: string): Command; start(out: string): Command };
+type Command = { file: string; args: string[] };
 
-// Each backend under test only has to say how it is built, migrated, and started.
-const targets: Record<string, Target> = {
-  go: {
-    build: (out) => [
-      { file: 'go', args: ['build', '-o', `${out}/`, './cmd/api', './cmd/migrate'], cwd: join(root, 'backend') },
-    ],
-    migrate: (out) => ({ file: join(out, 'migrate'), args: ['up'], cwd: out }),
-    start: (out) => ({ file: join(out, 'api'), args: [], cwd: out }),
-  },
-  nest: {
-    // Compiled outside the source tree so parallel test files do not share dist/.
-    build: (out) => {
-      const source = join(root, 'backend-nest');
-      const tsc = join(source, 'node_modules/typescript/bin/tsc');
-      return [
-        { file: 'node', args: [tsc, '-p', 'tsconfig.build.json', '--outDir', join(out, 'dist')], cwd: source },
-        { file: 'cp', args: ['-r', 'package.json', 'migrations', out], cwd: source },
-        { file: 'ln', args: ['-s', join(source, 'node_modules'), join(out, 'node_modules')], cwd: source },
-      ];
-    },
-    migrate: (out) => ({ file: 'node', args: [join(out, 'dist/migrate.js')], cwd: out }),
-    start: (out) => ({ file: 'node', args: [join(out, 'dist/main.js')], cwd: out }),
-  },
-};
+/** Compiled outside the source tree so parallel test files do not share dist/. */
+async function buildBackend(out: string): Promise<void> {
+  const source = join(root, 'backend');
+  const tsc = join(source, 'node_modules/typescript/bin/tsc');
+  const steps: Command[] = [
+    { file: 'node', args: [tsc, '-p', 'tsconfig.build.json', '--outDir', join(out, 'dist')] },
+    { file: 'cp', args: ['-r', 'package.json', 'migrations', out] },
+    { file: 'ln', args: ['-s', join(source, 'node_modules'), join(out, 'node_modules')] },
+  ];
+  for (const { file, args } of steps) await run(file, args, { cwd: source });
+}
 
 async function freePort(): Promise<number> {
   const server = createServer().listen(0, '127.0.0.1');
@@ -109,15 +95,10 @@ export class Stack {
   }
 
   async #start(): Promise<void> {
-    const name = process.env.CONTRACT_TARGET ?? 'go';
-    const target = targets[name];
-    if (!target) throw new Error(`CONTRACT_TARGET must be one of: ${Object.keys(targets).join(', ')}`);
     this.#out = await mkdtemp(join(tmpdir(), 'vexora-contract-'));
 
     const outcomes = await Promise.allSettled([
-      (async () => {
-        for (const step of target.build(this.#out)) await run(step.file, step.args, { cwd: step.cwd });
-      })(),
+      buildBackend(this.#out),
       this.#startPostgres(),
       this.#startMailpit(),
     ]);
@@ -137,11 +118,13 @@ export class Stack {
       SMTP_FROM: 'no-reply@vexora.local',
       SMTP_TLS: 'none',
     };
-    const migrate = target.migrate(this.#out);
-    await run(migrate.file, migrate.args, { cwd: migrate.cwd, env });
+    await run('node', [join(this.#out, 'dist/migrate.js')], { cwd: this.#out, env });
 
-    const start = target.start(this.#out);
-    const api = spawn(start.file, start.args, { cwd: start.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const api = spawn('node', [join(this.#out, 'dist/main.js')], {
+      cwd: this.#out,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     this.#api = api;
     for (const stream of [api.stdout, api.stderr]) stream.setEncoding('utf8').on('data', (chunk) => (this.logs += chunk));
     await until('API', async () => {

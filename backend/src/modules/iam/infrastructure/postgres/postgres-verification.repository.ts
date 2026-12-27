@@ -23,7 +23,7 @@ export class PostgresVerificationRepository implements VerificationRepository, O
       await this.database.orm.select().from(emailVerifications).limit(0);
     } catch (error) {
       const cause = driverError(error);
-      throw new Error('IAM schema unavailable; run make nest-migrate', { cause });
+      throw new Error('IAM schema unavailable; run make migrate', { cause });
     }
   }
 

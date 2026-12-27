@@ -18,7 +18,7 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
       await this.database.orm.select().from(users).limit(0);
     } catch (error) {
       const cause = driverError(error);
-      throw new Error('IAM schema unavailable; run make nest-migrate', { cause });
+      throw new Error('IAM schema unavailable; run make migrate', { cause });
     }
   }
 

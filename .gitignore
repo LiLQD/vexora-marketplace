@@ -1,27 +1,7 @@
-# Binaries for programs and plugins
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-
-# Test binary, built with `go test -c`
-*.test
-
-# Code coverage profiles and other test artifacts
-*.out
-coverage.html
-coverage.txt
-coverage.xml
-*.coverprofile
-profile.cov
-
-# Dependency directories (remove the comment below to include it)
-# vendor/
-
-# Go workspace file
-go.work
-go.work.sum
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
 
 # env file
 .env
@@ -33,5 +13,3 @@ HANDOFF.md
 .env.*
 
 !.env.example
-
-/backend/bin/
