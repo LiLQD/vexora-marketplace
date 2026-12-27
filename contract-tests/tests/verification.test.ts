@@ -4,6 +4,7 @@ import { describeRequestRules } from '../support/request-rules.ts';
 import {
   CONFIRM,
   GENERIC,
+  PASSWORD,
   REQUEST,
   api,
   assertCleanLogs,
@@ -19,7 +20,7 @@ import {
 useStack();
 
 describeRequestRules({ path: REQUEST, field: 'email', limit: 1024, attempts: 10 });
-describeRequestRules({ path: CONFIRM, field: 'token', limit: 1024, attempts: 20 });
+describeRequestRules({ path: CONFIRM, field: 'token', limit: 4096, attempts: 20 });
 
 describe('email verification', () => {
   test('gives the same delayed answer for every account state', async () => {
@@ -27,7 +28,7 @@ describe('email verification', () => {
     await register(pending);
     await register(active);
     const token = await requestToken(active);
-    assert.equal((await api.post(CONFIRM, { token })).status, 200);
+    assert.equal((await api.post(CONFIRM, { token, password: PASSWORD })).status, 200);
 
     const first = await api.post(REQUEST, { email: ' Pending@EXAMPLE.com ' });
     const others = await Promise.all([pending, active, 'missing@example.com'].map((email) => api.post(REQUEST, { email })));
@@ -54,18 +55,51 @@ describe('email verification', () => {
     assert.deepEqual(message!.to, [email]);
     assert.equal(message!.subject, 'Verify your Vexora email');
 
-    const replies = await Promise.all(Array.from({ length: 16 }, () => api.post(CONFIRM, { token })));
+    const replies = await Promise.all(Array.from({ length: 16 }, () => api.post(CONFIRM, { token, password: PASSWORD })));
     assert.equal(countBy(replies, 200), 1);
     assert.deepEqual(replies.find(({ status }) => status === 200)!.json, { message: 'Email verified' });
-    for (const reply of replies.filter(({ status }) => status !== 200)) assertError(reply, 422, 'invalid_verification_token');
-    assertError(await api.post(CONFIRM, { token }), 422, 'invalid_verification_token');
+    for (const reply of replies.filter(({ status }) => status !== 200)) {
+      // Hashing capacity is bounded, so losers may be turned away before the token is used.
+      if (reply.status === 503) assertError(reply, 503, 'verification_busy');
+      else assertError(reply, 422, 'invalid_verification_token');
+    }
+    assertError(await api.post(CONFIRM, { token, password: PASSWORD }), 422, 'invalid_verification_token');
   });
 
   test('rejects malformed and unknown tokens identically', async () => {
     const unknown = 'A'.repeat(43);
     // The last character carries four spare bits, so "B" is not canonical base64url.
-    const invalid = [{}, ...['', 'invalid', unknown, `${unknown.slice(1)}B`, `${unknown}=`, '+'.repeat(43)].map((token) => ({ token }))];
-    for (const body of invalid) assertError(await api.post(CONFIRM, body), 422, 'invalid_verification_token');
+    const invalid = ['', 'invalid', unknown, `${unknown.slice(1)}B`, `${unknown}=`, '+'.repeat(43)];
+    for (const token of invalid) {
+      assertError(await api.post(CONFIRM, { token, password: PASSWORD }), 422, 'invalid_verification_token');
+    }
+    assertError(await api.post(CONFIRM, { password: PASSWORD }), 422, 'invalid_verification_token');
+  });
+
+  test('refuses weak passwords without using up the token', async () => {
+    // One emoji is one code point, two UTF-16 units, and four UTF-8 bytes.
+    const accepted = ['🔑'.repeat(15), '🔑'.repeat(128)];
+    const weak = ['', 'x'.repeat(14), '🔑'.repeat(14), '🔑'.repeat(129), 'passwordpassword', 'PasswordPassword'];
+    const emails = accepted.map((_, i) => `weak-${i}@example.com`);
+    await Promise.all(emails.map(register));
+    const tokens = await Promise.all(emails.map(requestToken));
+    assertError(await api.post(CONFIRM, { token: tokens[0] }), 422, 'validation_failed', ['password']);
+    for (const password of weak) {
+      assertError(await api.post(CONFIRM, { token: tokens[0], password }), 422, 'validation_failed', ['password']);
+    }
+    for (const [i, password] of accepted.entries()) {
+      const reply = await api.post(CONFIRM, { token: tokens[i], password });
+      assert.equal(reply.status, 200, reply.text);
+    }
+  });
+
+  test('accepts the longest password with every character escaped', async () => {
+    const email = 'escaped@example.com';
+    await register(email);
+    const token = await requestToken(email);
+    const body = `{"token":"${token}","password":"${'\\ud83d\\udd11'.repeat(128)}"}`;
+    const reply = await api.post(CONFIRM, body);
+    assert.equal(reply.status, 200, reply.text);
   });
 
   test('validates the requested address', async () => {

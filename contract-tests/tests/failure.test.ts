@@ -32,8 +32,8 @@ describe('failure and shutdown', () => {
 
   test('reports database outages as temporary, except where that would reveal account state', async () => {
     await stack.stopDatabase();
-    assertError(await api.post(REGISTER, { email: 'outage@example.com', password: PASSWORD }), 503, 'database_unavailable');
-    assertError(await api.post(CONFIRM, { token: 'A'.repeat(43) }), 503, 'database_unavailable');
+    assertError(await api.post(REGISTER, { email: 'outage@example.com' }), 503, 'database_unavailable');
+    assertError(await api.post(CONFIRM, { token: 'A'.repeat(43), password: PASSWORD }), 503, 'database_unavailable');
     const reply = await api.post(REQUEST, { email: 'outage@example.com' }, { headers: { 'X-Request-ID': 'reserve-failure' } });
     assert.equal(reply.status, 202);
     assert.deepEqual(reply.json, GENERIC);

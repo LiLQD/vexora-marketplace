@@ -36,7 +36,7 @@ export function assertError(reply: Reply, status: number, code: string, fields?:
 export const countBy = (replies: Reply[], status: number) => replies.filter((reply) => reply.status === status).length;
 
 export async function register(email: string): Promise<void> {
-  const reply = await api.post(REGISTER, { email, password: PASSWORD });
+  const reply = await api.post(REGISTER, { email });
   assert.equal(reply.status, 201, reply.text);
 }
 export async function requestToken(email: string): Promise<string> {
