@@ -96,9 +96,14 @@ describe('sessions', () => {
 
   test('refuses requests that a browser sent for another site', async () => {
     const cookie = sessionCookie(await logIn());
-    for (const headers of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, { Origin: 'https://evil.example' }]) {
-      assertError(await logIn({ headers: headers as Record<string, string> }), 403, 'cross_origin_request');
-      assertError(await call('DELETE', LOGOUT, { ...headers, Cookie: cookie } as Record<string, string>), 403, 'cross_origin_request');
+    const foreign: Record<string, string>[] = [
+      { 'Sec-Fetch-Site': 'cross-site' },
+      { 'Sec-Fetch-Site': 'same-site' },
+      { Origin: 'https://evil.example' },
+    ];
+    for (const headers of foreign) {
+      assertError(await logIn({ headers }), 403, 'cross_origin_request');
+      assertError(await call('DELETE', LOGOUT, { ...headers, Cookie: cookie }), 403, 'cross_origin_request');
     }
     assert.equal((await call('GET', ME, { Cookie: cookie })).status, 200);
     sessionCookie(await logIn({ headers: { 'Sec-Fetch-Site': 'same-origin', Origin: stack.baseUrl } }));
