@@ -104,10 +104,16 @@ describe('published products', () => {
         quantity,
         reserved,
       ]);
+    const offers = () => published.findMany([id, randomUUID()], soon());
     await set(3, 2);
+    const { name, price } = DETAILS;
+    expect(await offers()).toEqual([{ id, shopId: shop, name, price, available: 1 }]);
     expect(await published.find(id, soon())).toMatchObject({ inStock: true });
     await set(3, 3);
     expect(await published.find(id, soon())).toMatchObject({ inStock: false });
+    expect(await offers()).toMatchObject([{ available: 0 }]);
+    await products.update(shop, id, { status: 'draft' }, soon());
+    expect(await offers()).toEqual([]);
   });
 
   it('keep the time of the first publication', async () => {

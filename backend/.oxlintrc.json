@@ -16,9 +16,11 @@
               "**/iam/**",
               "**/vendor/**",
               "**/catalog/**",
+              "**/cart/**",
               "!**/iam/index.js",
               "!**/vendor/index.js",
-              "!**/catalog/index.js"
+              "!**/catalog/index.js",
+              "!**/cart/index.js"
             ],
             "message": "Import another module only through its index.ts."
           }

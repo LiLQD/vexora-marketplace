@@ -11,7 +11,7 @@ Status: Approved on 2026-12-28. Each feature needs its own plan and approval.
 
 Not included in v1: variants such as size or color, images, discounts, and full-text search.
 
-All four features are implemented. The next module is `cart`.
+All four features are implemented. The next module is [`cart`](cart.md).
 
 ## For the next modules
 

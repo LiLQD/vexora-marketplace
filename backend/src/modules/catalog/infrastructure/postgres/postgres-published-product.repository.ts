@@ -1,7 +1,8 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { translateDatabaseError } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
 import type { Position } from '../../../../shared/paging/page.js';
+import type { ProductOfferRepository } from '../../domain/product-offer.js';
 import type { PublishedProductRepository } from '../../domain/public-product.js';
 import { categories, products, stock } from './schema.js';
 
@@ -18,7 +19,9 @@ const summary = {
   publishedAt: sql<Date>`${products.publishedAt}`.mapWith(products.publishedAt),
 };
 
-export class PostgresPublishedProductRepository implements PublishedProductRepository {
+export class PostgresPublishedProductRepository
+  implements PublishedProductRepository, ProductOfferRepository
+{
   constructor(private readonly database: Database) {}
 
   async list(
@@ -63,6 +66,24 @@ export class PostgresPublishedProductRepository implements PublishedProductRepos
       );
       return found;
     });
+  }
+
+  async findMany(productIds: readonly string[], signal: AbortSignal) {
+    return this.translated('find product offers', () =>
+      this.database.transaction(signal, (tx) =>
+        tx
+          .select({
+            id: products.id,
+            shopId: products.shopId,
+            name: products.name,
+            price: products.price,
+            available: sql<number>`${stock.quantity} - ${stock.reserved}`,
+          })
+          .from(products)
+          .innerJoin(stock, eq(stock.productId, products.id))
+          .where(and(isPublished, inArray(products.id, [...productIds]))),
+      ),
+    );
   }
 
   async findCategoryId(slug: string, signal: AbortSignal) {

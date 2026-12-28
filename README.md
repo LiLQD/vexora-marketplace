@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart.
 
 ## Prerequisites
 
@@ -108,6 +108,10 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Categories](docs/categories.md)
 - [Public catalog](docs/public-catalog.md)
 
+## Cart
+
+- [Cart](docs/cart.md)
+
 ## Architecture decisions
 
 - [Money as int64 in VND](docs/adr/001-money-as-int64.md)
@@ -130,6 +134,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Stock and reservations](docs/adr/018-stock-reservations.md)
 - [Categories in one level](docs/adr/019-categories.md)
 - [Public catalog across modules](docs/adr/020-public-catalog.md)
+- [Cart without reservations](docs/adr/021-cart.md)
 
 ## Evolution log
 
@@ -152,3 +157,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Catalog stock: quantities set by sellers, and reservations for orders that cannot oversell.
 - Catalog categories: managed by admins, chosen by sellers, and needed to publish.
 - Public catalog: published products by shop or category, hidden at once when a shop or account closes. This completes the catalog module for v1.
+- Cart: the fourth module, with current prices, exact totals, and quantities that can be sent twice.

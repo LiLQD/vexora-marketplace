@@ -4,7 +4,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client } from 'pg';
 import { driverError } from './database.errors.js';
 
-const MODULES = ['iam', 'vendor', 'catalog'];
+const MODULES = ['iam', 'vendor', 'catalog', 'cart'];
 
 /** Applies pending migrations. Each module owns its schema and history, so their order is free. */
 export async function migrateUp(url: string): Promise<void> {
