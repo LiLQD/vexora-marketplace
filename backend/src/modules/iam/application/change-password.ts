@@ -7,7 +7,7 @@ import type {
 import { newToken, tokenDigest } from '../domain/token.js';
 import type { User, UserRepository } from '../domain/user.js';
 import { checkCurrentPassword, sessionEnded } from './current-password.js';
-import { notify } from './notify.js';
+import { notify } from '../../../shared/email/notify.js';
 
 type Input = {
   user: User;

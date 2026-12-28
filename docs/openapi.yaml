@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.9.0
+  version: 0.10.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -808,10 +808,11 @@ paths:
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
     patch:
       operationId: updateOwnShop
-      summary: Correct the shop while it waits for review
+      summary: Correct the shop until it is approved
       description: >-
         Changes only the given fields, at least one, with the rules of the
-        application. A slug that is given up becomes free. Requests that a browser
+        application. A rejected shop waits for review again. A slug that is given
+        up becomes free. Requests that a browser
         sends for another origin are refused. Twenty updates/minute/peer IP.
         Maximum body 8192 bytes.
       security: [{session: []}]
@@ -839,7 +840,94 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/CrossOrigin'}
         '404': {$ref: '#/components/responses/ShopNotFound'}
-        '409': {$ref: '#/components/responses/SlugTaken'}
+        '409': {$ref: '#/components/responses/ShopUpdateConflict'}
+        '413': {$ref: '#/components/responses/StatusTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/vendor/admin/shops:
+    get:
+      operationId: listShops
+      summary: Shops by status, the longest waiting first
+      description: >-
+        Admins only. Twenty shops per page. Editing a waiting shop keeps its place;
+        editing a rejected one sends it to the end.
+      security: [{session: []}]
+      parameters:
+        - in: query
+          name: status
+          schema: {type: string, enum: [pending, approved, rejected], default: pending}
+        - in: query
+          name: cursor
+          description: The next_cursor of the previous page
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [shops, next_cursor]
+                properties:
+                  shops:
+                    type: array
+                    maxItems: 20
+                    items: {$ref: '#/components/schemas/ReviewedShop'}
+                  next_cursor: {type: [string, 'null'], description: Null on the last page}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/vendor/admin/shops/{id}/review:
+    put:
+      operationId: reviewShop
+      summary: Approve or reject a waiting shop
+      description: >-
+        Admins only, and not for their own shop. `version` is the one the admin
+        read; if the owner changed the shop since, nothing happens and 409
+        `shop_changed` is returned. A rejection needs a reason of at most 500
+        Unicode characters, which the owner sees; an approval must not have one.
+        The owner is then notified by email. Thirty reviews/minute/peer IP.
+        Requests that a browser sends for another origin are refused. Maximum body
+        8192 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision, version]
+              properties:
+                decision: {type: string, enum: [approved, rejected]}
+                version: {type: string, example: '1'}
+                reason: {type: string, example: Please describe what you sell}
+      responses:
+        '200':
+          description: The reviewed shop
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewedShop'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '404': {$ref: '#/components/responses/ShopNotFound'}
+        '409': {$ref: '#/components/responses/ReviewConflict'}
         '413': {$ref: '#/components/responses/StatusTooLarge'}
         '415': {$ref: '#/components/responses/MediaType'}
         '422': {$ref: '#/components/responses/Validation'}
@@ -886,15 +974,32 @@ components:
     Shop:
       type: object
       additionalProperties: false
-      required: [id, name, slug, description, status, created_at, updated_at]
+      required: [id, name, slug, description, status, rejection_reason, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, minLength: 1, maxLength: 50}
         slug: {type: string, minLength: 3, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
         description: {type: string, minLength: 1, maxLength: 500}
-        status: {type: string, enum: [pending]}
+        status: {type: string, enum: [pending, approved, rejected]}
+        rejection_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Null unless the shop is rejected}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    ReviewedShop:
+      type: object
+      additionalProperties: false
+      required: [id, name, slug, description, status, rejection_reason, created_at, updated_at, owner_id, version, submitted_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 50}
+        slug: {type: string, minLength: 3, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+        description: {type: string, minLength: 1, maxLength: 500}
+        status: {type: string, enum: [pending, approved, rejected]}
+        rejection_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Null unless the shop is rejected}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        owner_id: {type: string, format: uuid}
+        version: {type: string, description: Changes with every edit by the owner; send it back with the review}
+        submitted_at: {type: string, format: date-time, description: When the shop last started waiting for review}
     Error:
       type: object
       required: [error]
@@ -1098,7 +1203,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     ShopNotFound:
-      description: 'shop_not_found: the user does not have a shop'
+      description: 'shop_not_found: no such shop, or the user does not have one'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
@@ -1111,8 +1216,15 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
-    SlugTaken:
-      description: 'slug_taken: another shop uses this slug'
+    ShopUpdateConflict:
+      description: 'shop_approved: an approved shop cannot be changed yet; or slug_taken: another shop uses this slug'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ReviewConflict:
+      description: 'own_shop: another admin has to review it; owner_not_active: the account of the owner is closed; shop_not_pending: already reviewed; or shop_changed: the owner changed the shop after it was read'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

@@ -8,7 +8,7 @@ Status: Accepted
 
 ## Decision
 
-**One entry point.** Each module has an `index.ts` with everything others may use. IAM exports its Nest module, `SessionGuard`, `@CurrentUser()`, and the `User` type. Lint rejects any other import between modules, so CI fails instead of relying on review. The first-admin command is the one exception: it is part of IAM, but starts outside its folder.
+**One entry point.** Each module has an `index.ts` with everything others may use. IAM exports its Nest module, the two guards, `@CurrentUser()`, the `User` type, and `UserContacts`, which returns a user's email and whether they are active. Lint rejects any other import between modules, so CI fails instead of relying on review. The first-admin command is the one exception: it is part of IAM, but starts outside its folder.
 
 **One schema and one migration history per module.** `vendor.shops` lives beside its own `drizzle_migrations` table. Modules can add migrations without agreeing on an order.
 

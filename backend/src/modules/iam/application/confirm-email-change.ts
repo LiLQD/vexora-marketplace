@@ -4,7 +4,7 @@ import { newToken, tokenDigest } from '../domain/token.js';
 import type { User } from '../domain/user.js';
 import { sessionEnded } from './current-password.js';
 import { emailTaken } from './email-taken.js';
-import { notify } from './notify.js';
+import { notify } from '../../../shared/email/notify.js';
 
 type Input = {
   userId: string;

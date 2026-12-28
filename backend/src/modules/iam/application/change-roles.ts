@@ -11,7 +11,7 @@ import {
   userNotVerified,
 } from './admin-errors.js';
 import { checkCurrentPassword, sessionEnded } from './current-password.js';
-import { isUuid } from './uuid.js';
+import { isUuid } from '../../../shared/text/uuid.js';
 
 type Input = {
   actor: User;

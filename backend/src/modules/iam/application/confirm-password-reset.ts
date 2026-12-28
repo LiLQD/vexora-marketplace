@@ -3,7 +3,7 @@ import { type PasswordHasher, passwordProblem } from '../domain/password.js';
 import type { PasswordChangeNotifier } from '../domain/password-change.js';
 import type { PasswordResetRepository } from '../domain/password-reset.js';
 import { tokenDigest } from '../domain/token.js';
-import { notify } from './notify.js';
+import { notify } from '../../../shared/email/notify.js';
 
 export class ConfirmPasswordReset {
   constructor(

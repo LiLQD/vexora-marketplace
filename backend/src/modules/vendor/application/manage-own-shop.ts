@@ -28,6 +28,7 @@ export class ManageOwnShop {
     return shop;
   }
 
+  /** Sends a rejected shop back for review. */
   async update(ownerId: string, input: Partial<ShopDetails>, signal: AbortSignal): Promise<Shop> {
     const changes = checked(input);
     if (Object.keys(changes).length === 0) {
@@ -36,6 +37,9 @@ export class ManageOwnShop {
     }
     const outcome = await this.shops.update(ownerId, changes, signal);
     if (outcome === 'shop_not_found') throw shopNotFound();
+    if (outcome === 'shop_approved') {
+      throw new AppError('conflict', 'shop_approved', 'An approved shop cannot be changed yet');
+    }
     if (outcome === 'slug_taken') throw slugTaken();
     return outcome;
   }
