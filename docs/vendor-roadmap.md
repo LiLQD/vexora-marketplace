@@ -15,4 +15,4 @@ All three features are implemented. The next module is `catalog`.
 ## Left open
 
 - A shop cannot get a new name or slug after approval, and its owner cannot close it.
-- `catalog` needs to know whether a shop may sell. It has to ask vendor through its `index.ts`, with the same rule as the public page: approved, and with an active owner.
+- Vendor exports `SellerShops`, which says whether a user's shop is approved. The public catalog still needs the full rule of the public page, which also checks the owner's account.

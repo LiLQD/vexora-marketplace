@@ -1,6 +1,6 @@
 # ADR 001: Money as int64 in VND
 
-Status: Accepted. Backend language changed by [ADR 006](006-nestjs-and-drizzle.md); the TypeScript representation is decided when money work begins.
+Status: Accepted. Backend language changed by [ADR 006](006-nestjs-and-drizzle.md); [ADR 017](017-money-and-products.md) decides the TypeScript representation.
 
 ## Context
 
