@@ -7,7 +7,13 @@ import { AuthenticateSession } from './authenticate-session.js';
 import { LogIn } from './log-in.js';
 import { LogOut } from './log-out.js';
 
-const user = { id: 'id', email: 'buyer@example.com', status: 'active', createdAt: new Date() };
+const user = {
+  id: 'id',
+  email: 'buyer@example.com',
+  displayName: null,
+  status: 'active',
+  createdAt: new Date(),
+};
 const findByEmail = vi.fn<UserRepository['findByEmail']>();
 const verify = vi.fn<PasswordHasher['verify']>();
 const create = vi.fn<SessionRepository['create']>();

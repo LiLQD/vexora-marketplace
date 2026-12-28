@@ -1,5 +1,5 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { eq, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import {
   driverError,
@@ -7,18 +7,22 @@ import {
 } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
 import { AppError } from '../../../../shared/errors/app-error.js';
+import type { ProfileRepository } from '../../domain/display-name.js';
 import type { Account, User, UserRepository } from '../../domain/user.js';
 import { users } from './schema.js';
+
+const UNAVAILABLE = 'Accounts are temporarily unavailable';
 
 /** Every column of a User; never the password hash. */
 export const publicUser = {
   id: users.id,
   email: users.email,
+  displayName: users.displayName,
   status: users.status,
   createdAt: users.createdAt,
 };
 
-export class PostgresUserRepository implements UserRepository, OnModuleInit {
+export class PostgresUserRepository implements UserRepository, ProfileRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
 
   /** Stops startup when migrations have not been applied. */
@@ -54,6 +58,25 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
     return this.find(eq(users.id, id), signal);
   }
 
+  async setDisplayName(
+    userId: string,
+    displayName: string | null,
+    signal: AbortSignal,
+  ): Promise<User | undefined> {
+    try {
+      const [user] = await this.database.transaction(signal, (tx) =>
+        tx
+          .update(users)
+          .set({ displayName, updatedAt: sql`clock_timestamp()` })
+          .where(and(eq(users.id, userId), eq(users.status, 'active')))
+          .returning(publicUser),
+      );
+      return user;
+    } catch (error) {
+      throw translateDatabaseError(error, 'set display name', UNAVAILABLE);
+    }
+  }
+
   private async find(condition: SQL, signal: AbortSignal): Promise<Account | undefined> {
     try {
       const [found] = await this.database.transaction(signal, (tx) =>
@@ -64,7 +87,7 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
       );
       return found;
     } catch (error) {
-      throw translateDatabaseError(error, 'find IAM user', 'Accounts are temporarily unavailable');
+      throw translateDatabaseError(error, 'find IAM user', UNAVAILABLE);
     }
   }
 }

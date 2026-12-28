@@ -4,6 +4,7 @@ import type { User } from '../../domain/user.js';
 export const presentUser = (user: User) => ({
   id: user.id,
   email: user.email,
+  display_name: user.displayName,
   status: user.status,
   created_at: user.createdAt.toISOString(),
 });

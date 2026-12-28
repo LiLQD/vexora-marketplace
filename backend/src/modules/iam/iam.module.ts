@@ -9,8 +9,10 @@ import { LogIn } from './application/log-in.js';
 import { LogOut } from './application/log-out.js';
 import { RegisterUser } from './application/register-user.js';
 import { RequestPasswordReset, RequestVerification } from './application/request-email-token.js';
+import { UpdateProfile } from './application/update-profile.js';
 import { LoginAttempts } from './delivery/http/login-attempts.js';
 import { PasswordController } from './delivery/http/password.controller.js';
+import { ProfileController } from './delivery/http/profile.controller.js';
 import { RegistrationController } from './delivery/http/registration.controller.js';
 import { SessionController } from './delivery/http/session.controller.js';
 import { VerificationController } from './delivery/http/verification.controller.js';
@@ -35,6 +37,7 @@ export class IamModule {
         VerificationController,
         SessionController,
         PasswordController,
+        ProfileController,
       ],
       // Lets other modules use @UseGuards(SessionGuard) and @CurrentUser().
       exports: [AuthenticateSession],
@@ -119,6 +122,11 @@ export class IamModule {
             PostgresPasswordChangeRepository,
             SmtpMailer,
           ],
+        },
+        {
+          provide: UpdateProfile,
+          useFactory: (users: PostgresUserRepository) => new UpdateProfile(users),
+          inject: [PostgresUserRepository],
         },
         {
           provide: LogIn,

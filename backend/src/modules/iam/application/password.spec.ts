@@ -12,7 +12,13 @@ import { ConfirmPasswordReset } from './confirm-password-reset.js';
 
 const CURRENT = 'the current passphrase';
 const NEXT = '  a unique new passphrase  ';
-const user = { id: 'id', email: 'buyer@example.com', status: 'active', createdAt: new Date() };
+const user = {
+  id: 'id',
+  email: 'buyer@example.com',
+  displayName: null,
+  status: 'active',
+  createdAt: new Date(),
+};
 const findById = vi.fn<UserRepository['findById']>();
 const hash = vi.fn<PasswordHasher['hash']>();
 const verify = vi.fn<PasswordHasher['verify']>();

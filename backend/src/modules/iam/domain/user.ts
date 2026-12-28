@@ -2,6 +2,8 @@ export type User = {
   id: string;
   /** Canonical: trimmed and lowercase. */
   email: string;
+  /** Null until the user chooses one. */
+  displayName: string | null;
   status: string;
   createdAt: Date;
 };

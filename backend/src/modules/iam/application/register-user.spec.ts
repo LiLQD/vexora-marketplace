@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserRepository } from '../domain/user.js';
 import { RegisterUser } from './register-user.js';
 
-const user = { id: 'id', email: 'buyer@example.com', status: 'pending', createdAt: new Date() };
+const user = {
+  id: 'id',
+  email: 'buyer@example.com',
+  displayName: null,
+  status: 'pending',
+  createdAt: new Date(),
+};
 const create = vi.fn<UserRepository['create']>();
 const register = new RegisterUser({ create, findByEmail: vi.fn(), findById: vi.fn() });
 

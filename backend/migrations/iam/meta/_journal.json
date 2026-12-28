@@ -36,6 +36,13 @@
       "when": 5,
       "tag": "00005_password_resets",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 6,
+      "tag": "00006_display_name",
+      "breakpoints": true
     }
   ]
 }

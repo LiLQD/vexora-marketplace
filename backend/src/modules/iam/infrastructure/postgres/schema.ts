@@ -8,6 +8,7 @@ const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 export const users = iam.table('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   email: text('email').notNull(),
+  displayName: text('display_name'),
   /** Null until the email is verified. */
   passwordHash: text('password_hash'),
   status: text('status').notNull().default('pending_verification'),

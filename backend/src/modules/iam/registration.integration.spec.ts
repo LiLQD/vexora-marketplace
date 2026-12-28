@@ -61,7 +61,7 @@ describe('registration with PostgreSQL', () => {
     await migrateUp(container.getConnectionUri());
     const kept = await admin.query("SELECT 1 FROM iam.users WHERE email = 'kept@example.com'");
     expect(kept.rowCount).toBe(1);
-    expect((await admin.query('SELECT 1 FROM iam.drizzle_migrations')).rowCount).toBe(5);
+    expect((await admin.query('SELECT 1 FROM iam.drizzle_migrations')).rowCount).toBe(6);
   });
 
   it('drops passwords chosen before verification when upgrading', async () => {
@@ -124,6 +124,7 @@ describe('registration with PostgreSQL', () => {
         email_verified_at: null,
         created_at: new Date(user.created_at),
         password_hash: null,
+        display_name: null,
       }),
     ]);
 
