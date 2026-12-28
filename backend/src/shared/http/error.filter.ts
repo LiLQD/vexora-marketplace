@@ -7,6 +7,8 @@ import { AppError, type ErrorKind } from '../errors/app-error.js';
 const STATUS: Record<ErrorKind, number> = {
   bad_request: 400,
   validation: 422,
+  unauthenticated: 401,
+  forbidden: 403,
   conflict: 409,
   too_large: 413,
   media_type: 415,

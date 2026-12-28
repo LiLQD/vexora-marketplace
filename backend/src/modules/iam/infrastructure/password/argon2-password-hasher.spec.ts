@@ -35,4 +35,27 @@ describe('Argon2PasswordHasher', () => {
     await Promise.all(running);
     await expect(hasher.hash(PASSWORD)).resolves.toMatch(FORMAT);
   });
+
+  it('verifies the exact password only', async () => {
+    const hasher = new Argon2PasswordHasher();
+    const encoded = await hasher.hash(PASSWORD);
+    expect(await hasher.verify(PASSWORD, encoded)).toBe(true);
+    expect(await hasher.verify(` ${PASSWORD}`, encoded)).toBe(false);
+    expect(await hasher.verify('', encoded)).toBe(false);
+  });
+
+  it('does the same work without a hash, and refuses', async () => {
+    const hasher = new Argon2PasswordHasher();
+    const running = [hasher.verify(PASSWORD, undefined), hasher.verify(PASSWORD, undefined)];
+    await expect(hasher.verify(PASSWORD, undefined)).rejects.toMatchObject({ code: 'login_busy' });
+    expect(await Promise.all(running)).toEqual([false, false]);
+  });
+
+  it.each(['encoded-hash', `$argon2id$v=19$m=4194304,t=2,p=1$${'A'.repeat(22)}$${'A'.repeat(43)}`])(
+    'refuses to compute the unsupported hash %s',
+    async (encoded) => {
+      const verifying = new Argon2PasswordHasher().verify(PASSWORD, encoded);
+      await expect(verifying).rejects.toThrow('unsupported password hash');
+    },
+  );
 });

@@ -4,7 +4,7 @@ import { RegisterUser } from './register-user.js';
 
 const user = { id: 'id', email: 'buyer@example.com', status: 'pending', createdAt: new Date() };
 const create = vi.fn<UserRepository['create']>();
-const register = new RegisterUser({ create });
+const register = new RegisterUser({ create, findByEmail: vi.fn() });
 
 beforeEach(() => {
   create.mockReset().mockResolvedValue(user);

@@ -2,7 +2,13 @@
   "version": "7",
   "dialect": "postgresql",
   "entries": [
-    { "idx": 0, "version": "7", "when": 1, "tag": "00001_create_users", "breakpoints": true },
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1,
+      "tag": "00001_create_users",
+      "breakpoints": true
+    },
     {
       "idx": 1,
       "version": "7",
@@ -15,6 +21,13 @@
       "version": "7",
       "when": 3,
       "tag": "00003_password_at_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 4,
+      "tag": "00004_sessions",
       "breakpoints": true
     }
   ]

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.2.0
+  version: 0.3.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -174,7 +174,92 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/iam/sessions:
+    post:
+      operationId: logIn
+      summary: Log in and receive a session cookie
+      description: >-
+        An unknown email, wrong password, and unverified account return the same
+        401 after one password check each. Ten attempts/minute/peer IP, and five
+        per 15 minutes for each combination of peer IP and email; a successful
+        login resets the second limit, and server failures do not count toward
+        it. A successful login ends the session whose cookie was sent. Two password checks at a time per process.
+        Sessions end after 7 days without use and at most 30 days after login.
+        Requests that a browser sends for another origin are refused. Maximum
+        body 4096 bytes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string, example: buyer@example.com}
+                password: {type: string, format: password, writeOnly: true, example: a sufficiently long passphrase}
+      responses:
+        '201':
+          description: Logged in
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Set-Cookie:
+              description: '__Host-session, an opaque secret: Secure, HttpOnly, SameSite=Lax, Path=/'
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/User'}
+                  - {properties: {status: {const: active}}}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/InvalidCredentials'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/LoginUnavailable'}
+  /api/v1/iam/sessions/current:
+    delete:
+      operationId: logOut
+      summary: End the current session and clear its cookie
+      description: >-
+        Also returns 204 without a live session. Requests that a browser sends
+        for another origin are refused.
+      security: [{session: []}, {}]
+      responses:
+        '204':
+          description: Logged out
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Set-Cookie:
+              description: Clears __Host-session
+              schema: {type: string}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/iam/me:
+    get:
+      operationId: getCurrentUser
+      summary: The logged-in user
+      security: [{session: []}]
+      responses:
+        '200':
+          description: The owner of the session
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-session}
   headers:
     RequestID:
       description: Matches the request context and contextual logs
@@ -183,6 +268,14 @@ components:
       description: Suggested retry delay in seconds
       schema: {type: string, example: '60'}
   schemas:
+    User:
+      type: object
+      required: [id, email, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        status: {type: string, enum: [pending_verification, active]}
+        created_at: {type: string, format: date-time, description: UTC timestamp}
     Error:
       type: object
       required: [error]
@@ -275,6 +368,43 @@ components:
       description: 'validation_failed: password refused, including common passwords; or invalid_verification_token: invalid, expired, consumed, failed, or superseded token'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    InvalidCredentials:
+      description: 'invalid_credentials: email or password is incorrect, or the account is not verified'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthenticated:
+      description: 'unauthenticated: no live session'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    CrossOrigin:
+      description: 'cross_origin_request: sent by a browser for another origin'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    LoginUnavailable:
+      description: 'database_unavailable, or login_busy when password checking is at capacity: retry later'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    DatabaseUnavailable:
+      description: 'database_unavailable: retry later'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}

@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration and email verification are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, and login are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
 
 ## Prerequisites
 
@@ -85,6 +85,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Approved eight-feature roadmap](docs/iam-roadmap.md)
 - [Registration setup, security decisions, and tests](docs/registration.md)
 - [Email verification with curl and Mailpit](docs/email-verification.md)
+- [Login and sessions](docs/sessions.md)
 - [OpenAPI contract](docs/openapi.yaml)
 
 ## Architecture decisions
@@ -96,6 +97,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Verification transactions and delivery semantics](docs/adr/005-email-verification.md)
 - [Move from Go to NestJS and Drizzle](docs/adr/006-nestjs-and-drizzle.md)
 - [Choose the password when verifying the email](docs/adr/007-password-at-verification.md)
+- [Opaque sessions in PostgreSQL](docs/adr/008-sessions.md)
 
 ## Evolution log
 
@@ -105,3 +107,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - IAM email verification: atomic token consumption and activation, bounded resend/abuse controls, SMTP behind a port, and local Mailpit flow.
 - NestJS migration: the Go backend was ported behind language-independent contract tests, then removed. The tag `go-final` keeps the last Go version.
 - Password at verification: only the mailbox owner can choose an account's password.
+- IAM sessions: login, logout, and current user with revocable opaque sessions and a reusable route guard.

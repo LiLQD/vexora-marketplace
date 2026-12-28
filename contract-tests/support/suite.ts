@@ -6,6 +6,9 @@ import { Stack } from './stack.ts';
 export const REGISTER = '/api/v1/iam/registrations';
 export const REQUEST = '/api/v1/iam/email-verifications';
 export const CONFIRM = '/api/v1/iam/email-verifications/confirm';
+export const LOGIN = '/api/v1/iam/sessions';
+export const LOGOUT = '/api/v1/iam/sessions/current';
+export const ME = '/api/v1/iam/me';
 export const PASSWORD = 'a unique long passphrase';
 export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const GENERIC = { message: 'If this account is eligible, a verification email will be sent' };
@@ -45,6 +48,11 @@ export async function requestToken(email: string): Promise<string> {
   const token = await mail.token(email);
   secrets.add(token);
   return token;
+}
+
+/** Adds a value that must never appear in the logs. */
+export function rememberSecret(secret: string): void {
+  secrets.add(secret);
 }
 
 export async function rememberToken(email: string): Promise<void> {

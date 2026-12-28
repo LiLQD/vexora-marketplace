@@ -1,8 +1,5 @@
-import {
-  newVerificationToken,
-  type VerificationRepository,
-  type VerificationSender,
-} from '../domain/verification.js';
+import { newToken } from '../domain/token.js';
+import type { VerificationRepository, VerificationSender } from '../domain/verification.js';
 
 export type VerificationStage = 'reserve' | 'delivery' | 'finish' | 'delivery_and_finish';
 
@@ -22,7 +19,7 @@ export class RequestVerification {
 
   /** Expects a canonical email. Resolves without sending when it is not eligible. */
   async execute(email: string, signal: AbortSignal): Promise<void> {
-    const { token, digest } = newVerificationToken();
+    const { token, digest } = newToken();
     let reserved: boolean;
     try {
       reserved = await this.verifications.reserve(email, digest, signal);

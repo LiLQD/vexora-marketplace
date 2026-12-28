@@ -1,6 +1,6 @@
 # Email verification
 
-Feature 2 of the [approved IAM roadmap](iam-roadmap.md). Complete local flow: register through HTTP, request verification, receive the message in Mailpit, submit its token with a password through HTTP, and confirm the persisted account is active. No frontend, login, session, queue, outbox, Redis, or benchmark is included.
+Feature 2 of the [approved IAM roadmap](iam-roadmap.md). Complete local flow: register through HTTP, request verification, receive the message in Mailpit, submit its token with a password through HTTP, and confirm the persisted account is active. No frontend, queue, outbox, Redis, or benchmark is included.
 
 ## Run locally
 
@@ -73,7 +73,7 @@ docker compose --env-file .env -f deployments/docker-compose.yml exec postgres \
   sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT email, status, email_verified_at FROM iam.users;"'
 ```
 
-The account is `active`, with a verification timestamp. This persists across API restarts; authentication is feature 3 and is not available yet.
+The account is `active`, with a verification timestamp. This persists across API restarts. Next, [log in](sessions.md).
 
 ## Token lifecycle and concurrency
 

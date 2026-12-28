@@ -1,0 +1,9 @@
+import type { User } from '../../domain/user.js';
+
+/** The account fields that its owner may see. */
+export const presentUser = (user: User) => ({
+  id: user.id,
+  email: user.email,
+  status: user.status,
+  created_at: user.createdAt.toISOString(),
+});

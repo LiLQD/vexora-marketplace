@@ -1,7 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
-
-/** SHA-256 of an encoded token. Only the digest is ever stored. */
-export type TokenDigest = Buffer;
+import type { TokenDigest } from './token.js';
 
 /** Issuing and activating are atomic. An aborted signal must leave no later effect. */
 export interface VerificationRepository {
@@ -20,19 +17,4 @@ export interface VerificationRepository {
 
 export interface VerificationSender {
   send(email: string, token: string, signal: AbortSignal): Promise<void>;
-}
-
-const digestOf = (token: string): TokenDigest => createHash('sha256').update(token).digest();
-
-export function newVerificationToken(): { token: string; digest: TokenDigest } {
-  const token = randomBytes(32).toString('base64url');
-  return { token, digest: digestOf(token) };
-}
-
-/** Returns undefined unless the token is the canonical encoding of 32 bytes. */
-export function verificationDigest(token: string): TokenDigest | undefined {
-  const bytes = Buffer.from(token, 'base64url');
-  // Decoding ignores invalid characters and spare bits, so compare the round trip.
-  if (bytes.length !== 32 || bytes.toString('base64url') !== token) return undefined;
-  return digestOf(token);
 }

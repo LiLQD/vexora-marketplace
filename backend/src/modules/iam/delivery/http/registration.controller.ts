@@ -4,6 +4,7 @@ import { AppError } from '../../../../shared/errors/app-error.js';
 import { readJsonBody } from '../../../../shared/http/json-body.js';
 import { RateLimiter } from '../../../../shared/http/rate-limiter.js';
 import { RegisterUser } from '../../application/register-user.js';
+import { presentUser } from './user.presenter.js';
 
 @Controller('api/v1/iam/registrations')
 export class RegistrationController {
@@ -25,11 +26,6 @@ export class RegistrationController {
       expected: 'Expected one JSON object with a string email field',
     });
     const user = await this.registerUser.execute(input.email ?? '');
-    return {
-      id: user.id,
-      email: user.email,
-      status: user.status,
-      created_at: user.createdAt.toISOString(),
-    };
+    return presentUser(user);
   }
 }

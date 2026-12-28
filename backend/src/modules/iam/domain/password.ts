@@ -2,6 +2,8 @@ import { COMMON_PASSWORDS } from './common-passwords.js';
 
 export interface PasswordHasher {
   hash(password: string): Promise<string>;
+  /** Takes as long without a hash as with one, and then returns false. */
+  verify(password: string, encoded: string | undefined): Promise<boolean>;
 }
 
 /** Counts code points: String.length would count most emoji twice. */

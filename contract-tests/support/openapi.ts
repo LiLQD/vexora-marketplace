@@ -26,6 +26,7 @@ export function assertDocumented(method: string, path: string, reply: Reply): vo
   for (const header of Object.keys(response.headers ?? {})) {
     assert.ok(reply.headers[header.toLowerCase()], `${label} is missing ${header}`);
   }
+  if (!response.content) return assert.equal(reply.text, '', `${label} has a body`);
   assert.equal(reply.headers['content-type'], 'application/json', `${label} content type`);
   const validate = ajv.compile({ $ref: `openapi#${pointer}/content/application~1json/schema` });
   assert.ok(validate(reply.json), `${label}: ${ajv.errorsText(validate.errors)}\n${reply.text}`);

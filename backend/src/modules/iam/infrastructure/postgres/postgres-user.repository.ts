@@ -1,4 +1,5 @@
 import type { OnModuleInit } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import {
   driverError,
@@ -8,6 +9,14 @@ import type { Database } from '../../../../shared/database/database.js';
 import { AppError } from '../../../../shared/errors/app-error.js';
 import type { User, UserRepository } from '../../domain/user.js';
 import { users } from './schema.js';
+
+/** Every column of a User; never the password hash. */
+export const publicUser = {
+  id: users.id,
+  email: users.email,
+  status: users.status,
+  createdAt: users.createdAt,
+};
 
 export class PostgresUserRepository implements UserRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
@@ -24,12 +33,7 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
 
   async create(email: string): Promise<User> {
     try {
-      const [user] = await this.database.orm.insert(users).values({ email }).returning({
-        id: users.id,
-        email: users.email,
-        status: users.status,
-        createdAt: users.createdAt,
-      });
+      const [user] = await this.database.orm.insert(users).values({ email }).returning(publicUser);
       return user!;
     } catch (error) {
       const cause = driverError(error);
@@ -39,6 +43,20 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
       }
       const message = 'Registration is temporarily unavailable';
       throw translateDatabaseError(error, 'insert IAM user', message);
+    }
+  }
+
+  async findByEmail(email: string, signal: AbortSignal) {
+    try {
+      const [found] = await this.database.transaction(signal, (tx) =>
+        tx
+          .select({ user: publicUser, passwordHash: users.passwordHash })
+          .from(users)
+          .where(eq(users.email, email)),
+      );
+      return found;
+    } catch (error) {
+      throw translateDatabaseError(error, 'find IAM user', 'Login is temporarily unavailable');
     }
   }
 }

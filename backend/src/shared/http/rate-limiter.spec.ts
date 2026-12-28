@@ -15,6 +15,22 @@ describe('RateLimiter', () => {
     exhaust(limiter, 'a', 1000);
   });
 
+  it('forgets a key that is reset', () => {
+    const limiter = new RateLimiter(5, 1000);
+    exhaust(limiter, 'a', 0);
+    limiter.reset('a');
+    exhaust(limiter, 'a', 0);
+  });
+
+  it('gives back only the attempts that are undone', () => {
+    const limiter = new RateLimiter(5, 1000);
+    limiter.undo('a'); // Unknown keys are ignored.
+    exhaust(limiter, 'a', 0);
+    limiter.undo('a');
+    expect(limiter.allow('a', 999)).toBe(true);
+    expect(limiter.allow('a', 999)).toBe(false);
+  });
+
   it('evicts only the oldest window when full', () => {
     const limiter = new RateLimiter(5, 60_000);
     exhaust(limiter, 'oldest', 0);

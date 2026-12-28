@@ -32,4 +32,15 @@ export class RateLimiter {
     this.windows.set(key, { start: now, count: 1 });
     return true;
   }
+
+  /** Gives back one attempt that should not have counted. */
+  undo(key: string): void {
+    const current = this.windows.get(key);
+    if (current && current.count > 0) current.count--;
+  }
+
+  /** Forgets earlier attempts. */
+  reset(key: string): void {
+    this.windows.delete(key);
+  }
 }
