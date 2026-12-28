@@ -10,9 +10,9 @@ Status: Approved on 2026-12-28. Each feature needs its own plan and approval.
 
 Not included in v1: shop staff accounts, ratings, bank details, and logo uploads.
 
-All three features are implemented. The next module is `catalog`.
+All three features are implemented. The next module was `catalog`, which has its own [roadmap](catalog-roadmap.md).
 
 ## Left open
 
 - A shop cannot get a new name or slug after approval, and its owner cannot close it.
-- Vendor exports `SellerShops`, which says whether a user's shop is approved. The public catalog still needs the full rule of the public page, which also checks the owner's account.
+- Vendor exports `SellerShops`, which says whether a user's shop is approved, and `OpenShops`, which knows the shops the public can see.
