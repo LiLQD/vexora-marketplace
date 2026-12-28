@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.10.0
+  version: 0.11.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -808,10 +808,11 @@ paths:
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
     patch:
       operationId: updateOwnShop
-      summary: Correct the shop until it is approved
+      summary: Change the shop
       description: >-
         Changes only the given fields, at least one, with the rules of the
-        application. A rejected shop waits for review again. A slug that is given
+        application. A rejected shop waits for review again. After
+        approval only the description can change, and is public at once. A slug that is given
         up becomes free. Requests that a browser
         sends for another origin are refused. Twenty updates/minute/peer IP.
         Maximum body 8192 bytes.
@@ -847,6 +848,31 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/vendor/shops/{slug}:
+    get:
+      operationId: viewShop
+      summary: The public page of a shop
+      description: >-
+        Needs no login. Shows approved shops whose owner has an active account.
+        Every other slug returns the same 404, whether the shop is waiting,
+        rejected, suspended, hidden, or does not exist.
+      security: []
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: The shop
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicShop'}
+        '404': {$ref: '#/components/responses/ShopNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
   /api/v1/vendor/admin/shops:
     get:
       operationId: listShops
@@ -858,7 +884,7 @@ paths:
       parameters:
         - in: query
           name: status
-          schema: {type: string, enum: [pending, approved, rejected], default: pending}
+          schema: {type: string, enum: [pending, approved, rejected, suspended], default: pending}
         - in: query
           name: cursor
           description: The next_cursor of the previous page
@@ -934,6 +960,55 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/vendor/admin/shops/{id}/status:
+    put:
+      operationId: changeShopStatus
+      summary: Suspend an approved shop, or restore a suspended one
+      description: >-
+        Admins only, and not for their own shop. A suspended shop is no longer
+        public. Its owner sees the reason, at most 500 Unicode characters, and can
+        still correct the description. Restoring needs the `version` the admin
+        read; if the owner changed the shop since, 409 `shop_changed` is returned.
+        A suspension must not name a version, so an edit cannot stop it. The owner
+        is then notified by email. Thirty changes/minute/peer IP. Requests that a
+        browser sends for another origin are refused. Maximum body 8192 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, reason]
+              properties:
+                status: {type: string, enum: [approved, suspended]}
+                reason: {type: string, example: Reported for fake goods}
+                version: {type: string, example: '2'}
+      responses:
+        '200':
+          description: The changed shop
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewedShop'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '404': {$ref: '#/components/responses/ShopNotFound'}
+        '409': {$ref: '#/components/responses/ShopStatusConflict'}
+        '413': {$ref: '#/components/responses/StatusTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -974,27 +1049,40 @@ components:
     Shop:
       type: object
       additionalProperties: false
-      required: [id, name, slug, description, status, rejection_reason, created_at, updated_at]
+      required: [id, name, slug, description, status, rejection_reason, suspension_reason, approved_at, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, minLength: 1, maxLength: 50}
         slug: {type: string, minLength: 3, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
         description: {type: string, minLength: 1, maxLength: 500}
-        status: {type: string, enum: [pending, approved, rejected]}
+        status: {type: string, enum: [pending, approved, rejected, suspended]}
         rejection_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Null unless the shop is rejected}
+        suspension_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Null unless the shop is suspended}
+        approved_at: {type: [string, 'null'], format: date-time, description: Null until the shop is approved}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    PublicShop:
+      type: object
+      additionalProperties: false
+      required: [name, slug, description, approved_at]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 50}
+        slug: {type: string, minLength: 3, maxLength: 50}
+        description: {type: string, minLength: 1, maxLength: 500, description: Written by the owner; must be escaped}
+        approved_at: {type: string, format: date-time}
     ReviewedShop:
       type: object
       additionalProperties: false
-      required: [id, name, slug, description, status, rejection_reason, created_at, updated_at, owner_id, version, submitted_at]
+      required: [id, name, slug, description, status, rejection_reason, suspension_reason, approved_at, created_at, updated_at, owner_id, version, submitted_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, minLength: 1, maxLength: 50}
         slug: {type: string, minLength: 3, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
         description: {type: string, minLength: 1, maxLength: 500}
-        status: {type: string, enum: [pending, approved, rejected]}
+        status: {type: string, enum: [pending, approved, rejected, suspended]}
         rejection_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Null unless the shop is rejected}
+        suspension_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Null unless the shop is suspended}
+        approved_at: {type: [string, 'null'], format: date-time, description: Null until the shop is approved}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         owner_id: {type: string, format: uuid}
@@ -1217,7 +1305,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     ShopUpdateConflict:
-      description: 'shop_approved: an approved shop cannot be changed yet; or slug_taken: another shop uses this slug'
+      description: 'shop_identity_fixed: the name and slug cannot change after approval; or slug_taken: another shop uses this slug'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
@@ -1225,6 +1313,13 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     ReviewConflict:
       description: 'own_shop: another admin has to review it; owner_not_active: the account of the owner is closed; shop_not_pending: already reviewed; or shop_changed: the owner changed the shop after it was read'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ShopStatusConflict:
+      description: 'own_shop: another admin has to decide; shop_not_approved: only an approved shop can be suspended; shop_not_suspended: nothing to restore; or shop_changed: the owner changed the shop after it was read'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
