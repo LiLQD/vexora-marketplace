@@ -6,7 +6,7 @@ import {
   type SettableStatus,
 } from '../domain/account-status.js';
 import type { PasswordHasher } from '../domain/password.js';
-import { plainTextProblem } from '../domain/plain-text.js';
+import { plainTextProblem } from '../../../shared/text/plain-text.js';
 import { tokenDigest } from '../domain/token.js';
 import type { User, UserRepository } from '../domain/user.js';
 import { adminRequired, userNotFound, userNotVerified } from './admin-errors.js';
