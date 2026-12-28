@@ -71,6 +71,13 @@
       "when": 10,
       "tag": "00010_audit_events",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 11,
+      "tag": "00011_account_status",
+      "breakpoints": true
     }
   ]
 }

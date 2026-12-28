@@ -3,6 +3,13 @@ import type { PasswordHasher } from '../domain/password.js';
 import { isRole, type Role, type RoleRepository, ROLES } from '../domain/role.js';
 import { tokenDigest } from '../domain/token.js';
 import type { User, UserRepository } from '../domain/user.js';
+import {
+  adminRequired,
+  lastAdmin,
+  userNotActive,
+  userNotFound,
+  userNotVerified,
+} from './admin-errors.js';
 import { checkCurrentPassword, sessionEnded } from './current-password.js';
 import { isUuid } from './uuid.js';
 
@@ -54,22 +61,8 @@ export class ChangeRoles {
     if (outcome === 'not_admin') throw adminRequired();
     if (outcome === 'user_not_found') throw userNotFound();
     if (outcome === 'user_not_verified') throw userNotVerified();
-    if (outcome === 'last_admin') {
-      throw new AppError('conflict', 'last_admin', 'The last admin cannot be removed');
-    }
+    if (outcome === 'user_not_active') throw userNotActive();
+    if (outcome === 'last_admin') throw lastAdmin();
     return roles;
   }
-}
-
-export function adminRequired(): AppError {
-  return new AppError('forbidden', 'admin_required', 'Only an admin can do this');
-}
-
-export function userNotFound(): AppError {
-  return new AppError('not_found', 'user_not_found', 'User not found');
-}
-
-export function userNotVerified(): AppError {
-  const message = 'This user has not verified their email yet';
-  return new AppError('conflict', 'user_not_verified', message);
 }
