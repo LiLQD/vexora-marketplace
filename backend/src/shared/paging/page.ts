@@ -9,11 +9,11 @@ export type Page<T> = { items: T[]; nextCursor: string | null };
 export function toPage<T>(found: T[], size: number, positionOf: (item: T) => Position): Page<T> {
   const items = found.slice(0, size);
   const last = items.at(-1);
-  return { items, nextCursor: found.length > size && last ? encode(positionOf(last)) : null };
+  return { items, nextCursor: found.length > size && last ? writeCursor(positionOf(last)) : null };
 }
 
 // A cursor holds the position itself, not only the ID: the item may move in the list meanwhile.
-const encode = ({ at, id }: Position): string =>
+export const writeCursor = ({ at, id }: Position): string =>
   Buffer.from(`${at.toISOString()} ${id}`).toString('base64url');
 
 /** Returns undefined for anything that is not a cursor from toPage(). */
@@ -21,5 +21,5 @@ export function readCursor(cursor: string): Position | undefined {
   const [time = '', id = ''] = Buffer.from(cursor, 'base64url').toString().split(' ');
   const at = new Date(time);
   if (!/^20\d\d-/.test(time) || Number.isNaN(at.getTime()) || !isUuid(id)) return undefined;
-  return encode({ at, id }) === cursor ? { at, id } : undefined;
+  return writeCursor({ at, id }) === cursor ? { at, id } : undefined;
 }

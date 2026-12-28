@@ -22,6 +22,13 @@
       "when": 3,
       "tag": "00003_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 4,
+      "tag": "00004_public_products",
+      "breakpoints": true
     }
   ]
 }
