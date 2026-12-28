@@ -33,15 +33,20 @@ describe('LogIn', () => {
     expect(first.user).toBe(user);
     expect(verify).toHaveBeenCalledExactlyOnceWith('the password', 'encoded-hash');
     const digest = tokenDigest(first.secret);
-    expect(create).toHaveBeenCalledExactlyOnceWith(user.id, digest, signal, undefined);
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      { userId: user.id, digest, checkedHash: 'encoded-hash', replaced: undefined },
+      signal,
+    );
     expect((await execute()).secret).not.toBe(first.secret);
   });
 
   it('replaces the session whose secret the client already had', async () => {
     const { token, digest } = newToken();
     const { secret } = await logIn.execute(user.email, 'the password', signal, token);
-    const expected = [user.id, tokenDigest(secret), signal, digest];
-    expect(create).toHaveBeenCalledExactlyOnceWith(...expected);
+    expect(create.mock.calls[0]![0]).toMatchObject({
+      digest: tokenDigest(secret),
+      replaced: digest,
+    });
   });
 
   it.each<[string, string, () => unknown, string | undefined]>([
@@ -65,7 +70,7 @@ describe('LogIn', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('refuses an account that stopped being active meanwhile', async () => {
+  it('refuses an account whose status or password changed meanwhile', async () => {
     create.mockResolvedValue(false);
     await expect(execute()).rejects.toMatchObject({ code: 'invalid_credentials' });
   });
