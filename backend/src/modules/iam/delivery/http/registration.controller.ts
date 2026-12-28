@@ -1,6 +1,5 @@
 import { Controller, HttpCode, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { AppError } from '../../../../shared/errors/app-error.js';
 import { readJsonBody } from '../../../../shared/http/json-body.js';
 import { RateLimiter } from '../../../../shared/http/rate-limiter.js';
 import { RegisterUser } from '../../application/register-user.js';
@@ -16,10 +15,8 @@ export class RegistrationController {
   @HttpCode(201)
   async register(@Req() request: Request) {
     // The peer address only: forwarded headers are untrusted.
-    if (!this.attempts.allow(request.socket.remoteAddress ?? '')) {
-      const message = 'Too many registration attempts; retry later';
-      throw new AppError('throttled', 'rate_limited', message);
-    }
+    const message = 'Too many registration attempts; retry later';
+    this.attempts.enforce(request.socket.remoteAddress ?? '', message);
     const input = await readJsonBody(request, {
       fields: ['email'],
       limit: 4096,

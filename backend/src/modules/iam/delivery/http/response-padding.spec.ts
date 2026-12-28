@@ -10,7 +10,12 @@ const timed = async (work: () => Promise<void>) => {
 
 describe('ResponsePadding', () => {
   it('waits until the floor, however quickly the work ends', async () => {
-    const padding = new ResponsePadding({ floorMs: 60, jitterMs: 0, maxActive: 1 });
+    const padding = new ResponsePadding({
+      floorMs: 60,
+      jitterMs: 0,
+      maxActive: 1,
+      busyCode: 'busy',
+    });
     const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
     for (const work of [async () => undefined, pause]) {
       const elapsed = await timed(() => padding.run(work, connected));
@@ -20,10 +25,15 @@ describe('ResponsePadding', () => {
   });
 
   it('rejects work beyond its capacity and frees it afterwards', async () => {
-    const padding = new ResponsePadding({ floorMs: 30, jitterMs: 0, maxActive: 1 });
+    const padding = new ResponsePadding({
+      floorMs: 30,
+      jitterMs: 0,
+      maxActive: 1,
+      busyCode: 'busy',
+    });
     const first = padding.run(async () => undefined, connected);
     await expect(padding.run(async () => undefined, connected)).rejects.toMatchObject({
-      code: 'verification_busy',
+      code: 'busy',
     });
     await first;
     await padding.run(async () => undefined, connected);
@@ -32,7 +42,12 @@ describe('ResponsePadding', () => {
   });
 
   it('stops waiting when the client disconnects, after finishing the work', async () => {
-    const padding = new ResponsePadding({ floorMs: 5_000, jitterMs: 0, maxActive: 1 });
+    const padding = new ResponsePadding({
+      floorMs: 5_000,
+      jitterMs: 0,
+      maxActive: 1,
+      busyCode: 'busy',
+    });
     const client = new AbortController();
     let finished = false;
     const elapsed = await timed(() =>

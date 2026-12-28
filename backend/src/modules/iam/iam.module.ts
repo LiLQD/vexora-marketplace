@@ -6,12 +6,11 @@ import { ConfirmVerification } from './application/confirm-verification.js';
 import { LogIn } from './application/log-in.js';
 import { LogOut } from './application/log-out.js';
 import { RegisterUser } from './application/register-user.js';
-import { RequestVerification } from './application/request-verification.js';
+import { RequestVerification } from './application/request-email-token.js';
 import { RegistrationController } from './delivery/http/registration.controller.js';
-import { ResponsePadding } from './delivery/http/response-padding.js';
 import { SessionController } from './delivery/http/session.controller.js';
 import { VerificationController } from './delivery/http/verification.controller.js';
-import { SmtpVerificationSender } from './infrastructure/email/smtp-verification-sender.js';
+import { SmtpMailer } from './infrastructure/email/smtp-mailer.js';
 import { Argon2PasswordHasher } from './infrastructure/password/argon2-password-hasher.js';
 import { PostgresSessionRepository } from './infrastructure/postgres/postgres-session.repository.js';
 import { PostgresUserRepository } from './infrastructure/postgres/postgres-user.repository.js';
@@ -43,11 +42,7 @@ export class IamModule {
           useFactory: (database: Database) => new PostgresSessionRepository(database),
           inject: [Database],
         },
-        { provide: SmtpVerificationSender, useFactory: () => new SmtpVerificationSender(smtp) },
-        {
-          provide: ResponsePadding,
-          useFactory: () => new ResponsePadding({ floorMs: 3_000, jitterMs: 250, maxActive: 16 }),
-        },
+        { provide: SmtpMailer, useFactory: () => new SmtpMailer(smtp) },
         {
           provide: RegisterUser,
           useFactory: (users: PostgresUserRepository) => new RegisterUser(users),
@@ -55,11 +50,11 @@ export class IamModule {
         },
         {
           provide: RequestVerification,
-          useFactory: (
-            verifications: PostgresVerificationRepository,
-            sender: SmtpVerificationSender,
-          ) => new RequestVerification(verifications, sender),
-          inject: [PostgresVerificationRepository, SmtpVerificationSender],
+          useFactory: (verifications: PostgresVerificationRepository, mailer: SmtpMailer) =>
+            new RequestVerification(verifications, {
+              send: (...message) => mailer.sendVerification(...message),
+            }),
+          inject: [PostgresVerificationRepository, SmtpMailer],
         },
         {
           provide: ConfirmVerification,

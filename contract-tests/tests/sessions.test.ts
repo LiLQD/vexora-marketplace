@@ -148,7 +148,7 @@ describe('sessions', () => {
     assert.ok(countBy(replies, 201) >= 1);
     for (const reply of replies) {
       if (reply.status === 201) sessionCookie(reply);
-      else assertError(reply, 503, 'login_busy');
+      else assertError(reply, 503, 'password_busy');
     }
   });
 

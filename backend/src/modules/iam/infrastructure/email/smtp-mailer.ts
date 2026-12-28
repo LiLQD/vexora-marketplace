@@ -1,11 +1,10 @@
 import { isIP } from 'node:net';
 import { createTransport } from 'nodemailer';
 import type { Config } from '../../../../shared/config/config.js';
-import type { VerificationSender } from '../../domain/verification.js';
 
 const TIMEOUT_MS = 2_000;
 
-export class SmtpVerificationSender implements VerificationSender {
+export class SmtpMailer {
   private readonly transport;
 
   constructor(private readonly config: Config['smtp']) {
@@ -31,25 +30,29 @@ export class SmtpVerificationSender implements VerificationSender {
     });
   }
 
-  async send(email: string, token: string, signal: AbortSignal): Promise<void> {
+  /** Lines are short, so messages stay readable without transfer encoding. */
+  async sendVerification(email: string, token: string, signal: AbortSignal): Promise<void> {
+    const lines = [
+      'Your verification token (valid for 30 minutes):',
+      token,
+      '',
+      'Submit it as the token field, with a password you choose, in:',
+      'POST /api/v1/iam/email-verifications/confirm',
+      '',
+      'Only the most recently requested token is valid.',
+      'If you did not register this account, ignore this email.',
+    ];
+    await this.send(email, 'Verify your Vexora email', lines, signal);
+  }
+
+  private async send(email: string, subject: string, lines: string[], signal: AbortSignal) {
     try {
       await this.transport.sendMail({
         // Structured addresses are never parsed for display names or lists.
         from: { name: '', address: this.config.from },
         to: { name: '', address: email },
-        subject: 'Verify your Vexora email',
-        text: [
-          'Your verification token (valid for 30 minutes):',
-          token,
-          '',
-          // Short lines keep the message readable without transfer encoding.
-          'Submit it as the token field, with a password you choose, in:',
-          'POST /api/v1/iam/email-verifications/confirm',
-          '',
-          'Only the most recently requested token is valid.',
-          'If you did not register this account, ignore this email.',
-          '',
-        ].join('\n'),
+        subject,
+        text: `${lines.join('\n')}\n`,
         signal,
       });
     } catch {

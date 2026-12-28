@@ -342,7 +342,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Unavailable:
-      description: 'database_unavailable, or verification_busy when password hashing is at capacity: retry later'
+      description: 'database_unavailable, or password_busy when password hashing is at capacity: retry later'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
@@ -393,7 +393,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     LoginUnavailable:
-      description: 'database_unavailable, or login_busy when password checking is at capacity: retry later'
+      description: 'database_unavailable, or password_busy when password hashing is at capacity: retry later'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}

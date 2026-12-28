@@ -13,6 +13,7 @@ import { CurrentUser, SessionGuard } from './session.guard.js';
 import { presentUser } from './user.presenter.js';
 
 const TIME_LIMIT_MS = 2_000;
+const THROTTLED = 'Too many login attempts; retry later';
 
 @Controller('api/v1/iam')
 export class SessionController {
@@ -31,7 +32,7 @@ export class SessionController {
   async create(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
     rejectCrossOrigin(request);
     const ip = request.socket.remoteAddress ?? '';
-    limit(this.attemptsByIp, ip);
+    this.attemptsByIp.enforce(ip, THROTTLED);
     const input = await readJsonBody(request, {
       fields: ['email', 'password'],
       limit: 4096,
@@ -48,7 +49,7 @@ export class SessionController {
     }
     // Hashed, so the limiter's memory holds no email addresses.
     const key = createHash('sha256').update(`${ip}\0${email}`).digest('base64');
-    limit(this.attemptsByIpAndEmail, key);
+    this.attemptsByIpAndEmail.enforce(key, THROTTLED);
 
     const signal = AbortSignal.timeout(TIME_LIMIT_MS);
     const previous = readSessionCookie(request);
@@ -79,9 +80,4 @@ export class SessionController {
   me(@CurrentUser() user: User) {
     return presentUser(user);
   }
-}
-
-function limit(limiter: RateLimiter, key: string): void {
-  if (limiter.allow(key)) return;
-  throw new AppError('throttled', 'rate_limited', 'Too many login attempts; retry later');
 }

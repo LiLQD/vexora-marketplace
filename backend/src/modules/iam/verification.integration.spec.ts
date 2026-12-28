@@ -10,7 +10,7 @@ import { loadConfig } from '../../shared/config/config.js';
 import { Database } from '../../shared/database/database.js';
 import { migrateUp } from '../../shared/database/migrate.js';
 import { createLogger } from '../../shared/logging/logger.js';
-import { RequestVerification } from './application/request-verification.js';
+import { RequestVerification } from './application/request-email-token.js';
 import { newToken, type TokenDigest } from './domain/token.js';
 import { PostgresUserRepository } from './infrastructure/postgres/postgres-user.repository.js';
 import { PostgresVerificationRepository } from './infrastructure/postgres/postgres-verification.repository.js';

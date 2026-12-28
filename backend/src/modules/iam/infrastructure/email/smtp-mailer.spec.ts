@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates, TLSSocket } from 'node:tls';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { SmtpVerificationSender } from './smtp-verification-sender.js';
+import { SmtpMailer } from './smtp-mailer.js';
 
 const TOKEN = 'a-canonical-test-token';
 const LEAK = 'echoed-secret-token SMTP-password';
@@ -116,7 +116,7 @@ const sender = (
   port: number,
   options: Partial<{ startTls: boolean; credentials: { user: string; pass: string } }> = {},
 ) =>
-  new SmtpVerificationSender({
+  new SmtpMailer({
     host: 'localhost',
     port,
     from: 'no-reply@example.com',
@@ -125,10 +125,10 @@ const sender = (
     ...options,
   });
 
-describe('SmtpVerificationSender', () => {
+describe('SmtpMailer', () => {
   it('delivers the token to one recipient', async () => {
     const { session, port } = await smtpServer();
-    await sender(port).send('buyer@example.com', TOKEN, never);
+    await sender(port).sendVerification('buyer@example.com', TOKEN, never);
     expect(session.commands).toContain('MAIL FROM:<no-reply@example.com>');
     expect(session.commands.filter((command) => command.startsWith('RCPT'))).toEqual([
       'RCPT TO:<buyer@example.com>',
@@ -140,7 +140,7 @@ describe('SmtpVerificationSender', () => {
 
   it('counts a message as sent once accepted, even if QUIT fails', async () => {
     const { port } = await smtpServer({ replies: { QUIT: null } });
-    await sender(port).send('buyer@example.com', TOKEN, never);
+    await sender(port).sendVerification('buyer@example.com', TOKEN, never);
   });
 
   it.each<[string, Record<string, string | null>]>([
@@ -152,7 +152,7 @@ describe('SmtpVerificationSender', () => {
   ])('hides the server reply when delivery fails at: %s', async (_name, replies) => {
     const { port } = await smtpServer({ replies });
     const error = await sender(port)
-      .send('buyer@example.com', TOKEN, never)
+      .sendVerification('buyer@example.com', TOKEN, never)
       .catch((thrown: unknown) => thrown);
     expect(error).toEqual(new Error('SMTP delivery failed'));
     expect((error as Error).cause).toBeUndefined();
@@ -161,7 +161,7 @@ describe('SmtpVerificationSender', () => {
   it('refuses to continue without STARTTLS when it is required', async () => {
     const { session, port } = await smtpServer({ auth: true });
     const secure = sender(port, { startTls: true, credentials: { user: 'user', pass: 'secret' } });
-    await expect(secure.send('buyer@example.com', TOKEN, never)).rejects.toThrow(
+    await expect(secure.sendVerification('buyer@example.com', TOKEN, never)).rejects.toThrow(
       'SMTP delivery failed',
     );
     expect(session.commands.join()).not.toMatch(/AUTH|MAIL/);
@@ -170,7 +170,7 @@ describe('SmtpVerificationSender', () => {
   it('refuses an untrusted certificate before sending credentials', async () => {
     const { session, port } = await smtpServer({ startTls: true, auth: true });
     const secure = sender(port, { startTls: true, credentials: { user: 'user', pass: 'secret' } });
-    await expect(secure.send('buyer@example.com', TOKEN, never)).rejects.toThrow(
+    await expect(secure.sendVerification('buyer@example.com', TOKEN, never)).rejects.toThrow(
       'SMTP delivery failed',
     );
     expect(session.commands).toContain('STARTTLS');
@@ -186,7 +186,7 @@ describe('SmtpVerificationSender', () => {
         startTls: true,
         credentials: { user: 'user', pass: 'secret' },
       });
-      await secure.send('buyer@example.com', TOKEN, never);
+      await secure.sendVerification('buyer@example.com', TOKEN, never);
       const names = session.commands.map((command) => command.split(/[ :]/, 1)[0]);
       expect(names.slice(0, 5)).toEqual(['EHLO', 'STARTTLS', 'EHLO', 'AUTH', 'MAIL']);
       expect(session.encrypted).toBe(true);
@@ -200,7 +200,11 @@ describe('SmtpVerificationSender', () => {
     const { server, port } = await smtpServer({ replies: { greeting: '' } });
     const closed = once(server, 'connection').then(([socket]) => once(socket as Socket, 'close'));
     const start = performance.now();
-    const sending = sender(port).send('buyer@example.com', TOKEN, AbortSignal.timeout(50));
+    const sending = sender(port).sendVerification(
+      'buyer@example.com',
+      TOKEN,
+      AbortSignal.timeout(50),
+    );
     await expect(sending).rejects.toThrow('SMTP delivery failed');
     await closed;
     expect(performance.now() - start).toBeLessThan(1_000);

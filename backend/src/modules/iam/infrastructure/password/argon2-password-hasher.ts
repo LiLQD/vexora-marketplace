@@ -35,13 +35,11 @@ export class Argon2PasswordHasher implements PasswordHasher {
   private active = 0;
 
   async hash(password: string): Promise<string> {
-    return this.bounded('verification_busy', 'Verification is busy; retry later', () =>
-      encodeHash(password, randomBytes(16)),
-    );
+    return this.bounded(() => encodeHash(password, randomBytes(16)));
   }
 
   async verify(password: string, encoded: string | undefined): Promise<boolean> {
-    return this.bounded('login_busy', 'Login is busy; retry later', async () => {
+    return this.bounded(async () => {
       const salt = ENCODED.exec(encoded ?? NO_HASH)?.[1];
       // Other parameters could demand any amount of memory, so they are not computed.
       if (salt === undefined) throw new Error('unsupported password hash');
@@ -51,8 +49,11 @@ export class Argon2PasswordHasher implements PasswordHasher {
     });
   }
 
-  private async bounded<T>(code: string, message: string, work: () => Promise<T>): Promise<T> {
-    if (this.active >= MAX_CONCURRENT) throw new AppError('unavailable', code, message);
+  private async bounded<T>(work: () => Promise<T>): Promise<T> {
+    if (this.active >= MAX_CONCURRENT) {
+      const message = 'Too many passwords are being processed; retry later';
+      throw new AppError('unavailable', 'password_busy', message);
+    }
     this.active++;
     try {
       return await work();
