@@ -5,8 +5,8 @@ import type { PasswordChange, PasswordChangeRepository } from '../../domain/pass
 import type { PasswordResetRepository } from '../../domain/password-reset.js';
 import type { TokenDigest } from '../../domain/token.js';
 import { clockTime, PostgresEmailTokenRepository } from './postgres-email-token.repository.js';
-import { insertSession, isLive } from './postgres-session.repository.js';
-import { passwordResets, sessions, users } from './schema.js';
+import { insertSession, lockAccount } from './postgres-session.repository.js';
+import { emailChanges, passwordResets, sessions, users } from './schema.js';
 
 const UNAVAILABLE = 'Passwords are temporarily unavailable';
 
@@ -23,6 +23,8 @@ async function replacePassword(
     .returning({ email: users.email });
   if (!user) throw new Error('password account changed unexpectedly');
   await tx.delete(sessions).where(eq(sessions.userId, userId));
+  // Whoever asked for it may be who the owner wants to lock out.
+  await tx.delete(emailChanges).where(eq(emailChanges.userId, userId));
   return user.email;
 }
 
@@ -55,20 +57,8 @@ export class PostgresPasswordChangeRepository implements PasswordChangeRepositor
     const { userId, checkedHash, newHash, currentSession, newSession } = change;
     try {
       return await this.database.transaction(signal, async (tx) => {
-        const [user] = await tx
-          .select({ status: users.status, passwordHash: users.passwordHash })
-          .from(users)
-          .where(eq(users.id, userId))
-          .for('update');
-        if (user?.status !== 'active' || user.passwordHash !== checkedHash) return false;
-        // Locked, so a logout either comes first and is seen here, or finds the session gone.
-        const live = await tx
-          .select({ id: sessions.id })
-          .from(sessions)
-          .where(and(isLive(currentSession), eq(sessions.userId, userId)))
-          .for('update');
-        if (live.length === 0) return false;
-
+        const account = await lockAccount(tx, userId, currentSession);
+        if (account?.passwordHash !== checkedHash) return false;
         await replacePassword(tx, userId, newHash);
         await tx.delete(passwordResets).where(eq(passwordResets.userId, userId));
         await insertSession(tx, userId, newSession);

@@ -22,6 +22,12 @@ export const publicUser = {
   createdAt: users.createdAt,
 };
 
+/** The unique constraint decides who gets an address, whatever was checked before. */
+export function isEmailTaken(error: unknown): boolean {
+  const cause = driverError(error);
+  return cause instanceof DatabaseError && cause.constraint === 'iam_users_email_key';
+}
+
 export class PostgresUserRepository implements UserRepository, ProfileRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
 
@@ -40,10 +46,9 @@ export class PostgresUserRepository implements UserRepository, ProfileRepository
       const [user] = await this.database.orm.insert(users).values({ email }).returning(publicUser);
       return user!;
     } catch (error) {
-      const cause = driverError(error);
-      if (cause instanceof DatabaseError && cause.constraint === 'iam_users_email_key') {
+      if (isEmailTaken(error)) {
         const message = 'An account with this email already exists';
-        throw new AppError('conflict', 'email_exists', message, { cause });
+        throw new AppError('conflict', 'email_exists', message, { cause: driverError(error) });
       }
       const message = 'Registration is temporarily unavailable';
       throw translateDatabaseError(error, 'insert IAM user', message);

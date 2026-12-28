@@ -3,14 +3,18 @@ import type { Config } from '../../shared/config/config.js';
 import { Database } from '../../shared/database/database.js';
 import { AuthenticateSession } from './application/authenticate-session.js';
 import { ChangePassword } from './application/change-password.js';
+import { ConfirmEmailChange } from './application/confirm-email-change.js';
 import { ConfirmPasswordReset } from './application/confirm-password-reset.js';
 import { ConfirmVerification } from './application/confirm-verification.js';
 import { LogIn } from './application/log-in.js';
 import { LogOut } from './application/log-out.js';
 import { RegisterUser } from './application/register-user.js';
+import { RequestEmailChange } from './application/request-email-change.js';
 import { RequestPasswordReset, RequestVerification } from './application/request-email-token.js';
 import { UpdateProfile } from './application/update-profile.js';
+import { EmailChangeController } from './delivery/http/email-change.controller.js';
 import { LoginAttempts } from './delivery/http/login-attempts.js';
+import { PasswordGuesses } from './delivery/http/password-guesses.js';
 import { PasswordController } from './delivery/http/password.controller.js';
 import { ProfileController } from './delivery/http/profile.controller.js';
 import { RegistrationController } from './delivery/http/registration.controller.js';
@@ -18,6 +22,7 @@ import { SessionController } from './delivery/http/session.controller.js';
 import { VerificationController } from './delivery/http/verification.controller.js';
 import { SmtpMailer } from './infrastructure/email/smtp-mailer.js';
 import { Argon2PasswordHasher } from './infrastructure/password/argon2-password-hasher.js';
+import { PostgresEmailChangeRepository } from './infrastructure/postgres/postgres-email-change.repository.js';
 import {
   PostgresPasswordChangeRepository,
   PostgresPasswordResetRepository,
@@ -38,12 +43,14 @@ export class IamModule {
         SessionController,
         PasswordController,
         ProfileController,
+        EmailChangeController,
       ],
       // Lets other modules use @UseGuards(SessionGuard) and @CurrentUser().
       exports: [AuthenticateSession],
       providers: [
         Argon2PasswordHasher,
         LoginAttempts,
+        PasswordGuesses,
         {
           provide: PostgresUserRepository,
           useFactory: (database: Database) => new PostgresUserRepository(database),
@@ -67,6 +74,11 @@ export class IamModule {
         {
           provide: PostgresPasswordChangeRepository,
           useFactory: (database: Database) => new PostgresPasswordChangeRepository(database),
+          inject: [Database],
+        },
+        {
+          provide: PostgresEmailChangeRepository,
+          useFactory: (database: Database) => new PostgresEmailChangeRepository(database),
           inject: [Database],
         },
         { provide: SmtpMailer, useFactory: () => new SmtpMailer(smtp) },
@@ -127,6 +139,27 @@ export class IamModule {
           provide: UpdateProfile,
           useFactory: (users: PostgresUserRepository) => new UpdateProfile(users),
           inject: [PostgresUserRepository],
+        },
+        {
+          provide: RequestEmailChange,
+          useFactory: (
+            users: PostgresUserRepository,
+            passwords: Argon2PasswordHasher,
+            changes: PostgresEmailChangeRepository,
+            mailer: SmtpMailer,
+          ) => new RequestEmailChange(users, passwords, changes, mailer),
+          inject: [
+            PostgresUserRepository,
+            Argon2PasswordHasher,
+            PostgresEmailChangeRepository,
+            SmtpMailer,
+          ],
+        },
+        {
+          provide: ConfirmEmailChange,
+          useFactory: (changes: PostgresEmailChangeRepository, mailer: SmtpMailer) =>
+            new ConfirmEmailChange(changes, mailer),
+          inject: [PostgresEmailChangeRepository, SmtpMailer],
         },
         {
           provide: LogIn,

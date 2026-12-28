@@ -13,7 +13,7 @@ export type PasswordChange = {
 export interface PasswordChangeRepository {
   /**
    * Stores the new hash, ends every session, opens the new one, and cancels a pending
-   * reset together. Returns false, changing nothing, when the current session has ended
+   * reset or email change together. Returns false, changing nothing, when the current session has ended
    * or the password is no longer the one that was checked. An aborted signal must leave
    * no later effect.
    */

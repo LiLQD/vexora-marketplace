@@ -1,5 +1,9 @@
-import type { EmailTokenRepository, EmailTokenSender } from '../domain/email-token.js';
-import { newToken } from '../domain/token.js';
+import type {
+  EmailTokenDelivery,
+  EmailTokenRepository,
+  EmailTokenSender,
+} from '../domain/email-token.js';
+import { newToken, type TokenDigest } from '../domain/token.js';
 
 export type EmailTokenStage = 'reserve' | 'delivery' | 'finish' | 'delivery_and_finish';
 
@@ -29,19 +33,27 @@ export class RequestEmailToken {
     }
     if (!reserved) return;
 
-    // Sent after the reservation commits, so no database lock is held meanwhile.
-    const sent = await succeeds(() => this.sender.send(email, token, signal));
-    // Bookkeeping has its own limit: it must run even when the time for sending is used up.
-    const finished = await succeeds(() =>
-      this.tokens.finishDelivery(digest, sent, AbortSignal.timeout(500)),
-    );
-    if (!sent) throw new EmailTokenFailure(finished ? 'delivery' : 'delivery_and_finish');
-    if (!finished) throw new EmailTokenFailure('finish');
+    await deliverToken(this.tokens, digest, () => this.sender.send(email, token, signal));
   }
 }
 
 export class RequestVerification extends RequestEmailToken {}
 export class RequestPasswordReset extends RequestEmailToken {}
+
+/** Sends a reserved token after its reservation commits, so no database lock is held meanwhile. */
+export async function deliverToken(
+  tokens: EmailTokenDelivery,
+  digest: TokenDigest,
+  send: () => Promise<void>,
+): Promise<void> {
+  const sent = await succeeds(send);
+  // Bookkeeping has its own limit: it must run even when the time for sending is used up.
+  const finished = await succeeds(() =>
+    tokens.finishDelivery(digest, sent, AbortSignal.timeout(500)),
+  );
+  if (!sent) throw new EmailTokenFailure(finished ? 'delivery' : 'delivery_and_finish');
+  if (!finished) throw new EmailTokenFailure('finish');
+}
 
 async function succeeds(work: () => Promise<void>): Promise<boolean> {
   try {

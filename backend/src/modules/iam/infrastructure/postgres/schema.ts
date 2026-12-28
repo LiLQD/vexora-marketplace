@@ -33,6 +33,11 @@ export const emailVerifications = iam.table('email_verifications', emailTokenCol
 export const passwordResets = iam.table('password_resets', emailTokenColumns());
 export type EmailTokenTable = typeof emailVerifications | typeof passwordResets;
 
+export const emailChanges = iam.table('email_changes', {
+  ...emailTokenColumns(),
+  newEmail: text('new_email').notNull(),
+});
+
 export const sessions = iam.table('sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id')

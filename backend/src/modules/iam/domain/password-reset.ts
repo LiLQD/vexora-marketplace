@@ -3,7 +3,8 @@ import type { TokenDigest } from './token.js';
 
 export interface PasswordResetRepository extends EmailTokenRepository {
   /**
-   * Uses the token, stores the password hash, and ends every session of the user together.
+   * Uses the token, stores the password hash, ends every session of the user, and cancels a
+   * pending email change together.
    * Returns the user's email, or undefined when the token is unknown, expired, used,
    * failed, or replaced.
    */

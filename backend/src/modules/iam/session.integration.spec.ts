@@ -67,9 +67,14 @@ async function activeUser(email: string): Promise<string> {
   );
   return rows[0]!.id;
 }
+const emailOf = async (userId: string) =>
+  (await admin.query('SELECT email FROM iam.users WHERE id = $1', [userId])).rows[0]
+    .email as string;
 async function open(userId: string): Promise<TokenDigest> {
   const { digest } = newToken();
-  expect(await sessions.create({ userId, digest, checkedHash: hash }, soon())).toBe(true);
+  const checkedEmail = await emailOf(userId);
+  const session = { userId, digest, checkedEmail, checkedHash: hash };
+  expect(await sessions.create(session, soon())).toBe(true);
   return digest;
 }
 const find = (digest: TokenDigest) => sessions.findUser(digest, soon());
@@ -149,7 +154,13 @@ describe('sessions with PostgreSQL', () => {
     const [replaced, kept] = [await open(first), await open(first)];
     expect(
       await sessions.create(
-        { userId: second, digest: newToken().digest, checkedHash: hash, replaced },
+        {
+          userId: second,
+          digest: newToken().digest,
+          checkedEmail: 'second@example.com',
+          checkedHash: hash,
+          replaced,
+        },
         soon(),
       ),
     ).toBe(true);
@@ -173,15 +184,24 @@ describe('sessions with PostgreSQL', () => {
     expect(await lastUse()).toBeGreaterThan(before);
   });
 
-  it('opens none for an inactive account or an outdated password, and ends those it had', async () => {
+  it('opens none for an inactive account or an outdated login, and ends those it had', async () => {
     const { rows } = await admin.query<{ id: string }>(
       "INSERT INTO iam.users (email) VALUES ('pending@example.com') RETURNING id",
     );
-    const attempt = { digest: newToken().digest, checkedHash: hash };
-    expect(await sessions.create({ ...attempt, userId: rows[0]!.id }, soon())).toBe(false);
+    const checkedEmail = 'demoted@example.com';
+    const attempt = { digest: newToken().digest, checkedEmail, checkedHash: hash };
+    expect(
+      await sessions.create(
+        { ...attempt, userId: rows[0]!.id, checkedEmail: 'pending@example.com' },
+        soon(),
+      ),
+    ).toBe(false);
     const userId = await activeUser('demoted@example.com');
-    // The password was changed after this login checked the old one.
+    // The password or email was changed after this login checked the old one.
     expect(await sessions.create({ ...attempt, userId, checkedHash: 'old' }, soon())).toBe(false);
+    expect(
+      await sessions.create({ ...attempt, userId, checkedEmail: 'old@example.com' }, soon()),
+    ).toBe(false);
     const digest = await open(userId);
     await admin.query(
       "UPDATE iam.users SET status = 'pending_verification', password_hash = NULL WHERE id = $1",
@@ -216,7 +236,12 @@ describe('sessions with PostgreSQL', () => {
     await blocker.query('BEGIN');
     await blocker.query('SELECT 1 FROM iam.users WHERE id = $1 FOR UPDATE', [userId]);
     const attempt = sessions.create(
-      { userId, digest: newToken().digest, checkedHash: hash },
+      {
+        userId,
+        digest: newToken().digest,
+        checkedEmail: 'blocked@example.com',
+        checkedHash: hash,
+      },
       AbortSignal.timeout(200),
     );
     await expect(attempt).rejects.toMatchObject({ code: 'database_unavailable' });

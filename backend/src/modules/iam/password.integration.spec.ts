@@ -51,7 +51,11 @@ async function activeUser(email: string): Promise<string> {
 }
 async function logIn(userId: string, checkedHash = 'old'): Promise<TokenDigest | undefined> {
   const { digest } = newToken();
-  return (await sessions.create({ userId, digest, checkedHash }, soon())) ? digest : undefined;
+  const checkedEmail = (await admin.query('SELECT email FROM iam.users WHERE id = $1', [userId]))
+    .rows[0].email as string;
+  return (await sessions.create({ userId, digest, checkedEmail, checkedHash }, soon()))
+    ? digest
+    : undefined;
 }
 async function reserve(email: string): Promise<TokenDigest | undefined> {
   const { digest } = newToken();

@@ -149,6 +149,22 @@ describe('SmtpMailer', () => {
     expect(changed.session.message).toContain('Subject: Your Vexora password was changed');
   });
 
+  it('sends email change tokens to the new address and notices to the old one', async () => {
+    const token = await smtpServer();
+    await sender(token.port).sendEmailChange('new@example.com', TOKEN, never);
+    expect(token.session.commands).toContain('RCPT TO:<new@example.com>');
+    expect(token.session.message).toContain('Subject: Confirm your new Vexora email');
+    expect(token.session.message).toContain(TOKEN);
+    expect(token.session.message).toContain('POST /api/v1/iam/me/email-changes/confirm');
+    const requested = await smtpServer();
+    await sender(requested.port).emailChangeRequested('old@example.com', never);
+    expect(requested.session.commands).toContain('RCPT TO:<old@example.com>');
+    expect(requested.session.message).toContain('Subject: Vexora email change requested');
+    const changed = await smtpServer();
+    await sender(changed.port).emailChanged('old@example.com', never);
+    expect(changed.session.message).toContain('Subject: Your Vexora email was changed');
+  });
+
   it('counts a message as sent once accepted, even if QUIT fails', async () => {
     const { port } = await smtpServer({ replies: { QUIT: null } });
     await sender(port).sendVerification('buyer@example.com', TOKEN, never);

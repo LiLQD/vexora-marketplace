@@ -29,6 +29,7 @@ export class LogIn {
     const session = {
       userId: found.user.id,
       digest,
+      checkedEmail: found.user.email,
       checkedHash: found.passwordHash,
       replaced: tokenDigest(previousSecret),
     };

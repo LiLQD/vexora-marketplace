@@ -41,7 +41,13 @@ describe('LogIn', () => {
     expect(verify).toHaveBeenCalledExactlyOnceWith('the password', 'encoded-hash');
     const digest = tokenDigest(first.secret);
     expect(create).toHaveBeenCalledExactlyOnceWith(
-      { userId: user.id, digest, checkedHash: 'encoded-hash', replaced: undefined },
+      {
+        userId: user.id,
+        digest,
+        checkedEmail: user.email,
+        checkedHash: 'encoded-hash',
+        replaced: undefined,
+      },
       signal,
     );
     expect((await execute()).secret).not.toBe(first.secret);
@@ -77,7 +83,7 @@ describe('LogIn', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('refuses an account whose status or password changed meanwhile', async () => {
+  it('refuses an account whose status, email, or password changed meanwhile', async () => {
     create.mockResolvedValue(false);
     await expect(execute()).rejects.toMatchObject({ code: 'invalid_credentials' });
   });
