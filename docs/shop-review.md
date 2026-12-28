@@ -6,7 +6,8 @@ Feature 2 of the [vendor roadmap](vendor-roadmap.md). See [ADR 015](adr/015-shop
 | --- | --- | --- |
 | `pending` | Waiting for review | Edit |
 | `rejected` | Refused, with a reason | Edit, which sends it back to `pending` |
-| `approved` | Accepted | View |
+| `approved` | Accepted and [public](public-shop.md) | Edit the description |
+| `suspended` | [Closed by an admin](public-shop.md), with a reason | Edit the description |
 
 ## Try it
 
