@@ -57,6 +57,13 @@ export class Client {
     return this.json('PATCH', path, body, options);
   }
 
+  /** Sends a request without a body and checks the reply. `documentedAs` names a path with parameters. */
+  async call(method: string, path: string, headers: Record<string, string> = {}, documentedAs = path, ip = newIp()): Promise<Reply> {
+    const reply = await this.send(path, { method, headers, ip });
+    assertDocumented(method, documentedAs, reply);
+    return reply;
+  }
+
   async json(method: string, path: string, body: unknown, options: SendOptions = {}): Promise<Reply> {
     const raw = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     const headers = { 'Content-Type': 'application/json', ...options.headers };

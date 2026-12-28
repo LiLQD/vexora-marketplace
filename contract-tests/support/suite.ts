@@ -9,6 +9,7 @@ export const CONFIRM = '/api/v1/iam/email-verifications/confirm';
 export const LOGIN = '/api/v1/iam/sessions';
 export const LOGOUT = '/api/v1/iam/sessions/current';
 export const ME = '/api/v1/iam/me';
+export const SESSIONS = '/api/v1/iam/me/sessions';
 export const CHANGE = '/api/v1/iam/me/password';
 export const EMAIL_CHANGE = '/api/v1/iam/me/email-changes';
 export const EMAIL_CHANGE_CONFIRM = '/api/v1/iam/me/email-changes/confirm';

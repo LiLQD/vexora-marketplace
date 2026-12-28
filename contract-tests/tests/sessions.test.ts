@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, describe, test } from 'node:test';
-import { newIp, type Reply, type SendOptions } from '../support/client.ts';
-import { assertDocumented } from '../support/openapi.ts';
+import { newIp, type SendOptions } from '../support/client.ts';
 import { describeRequestRules } from '../support/request-rules.ts';
 import {
   LOGIN, LOGOUT, ME, PASSWORD, UUID_V4, activate, api, assertCleanLogs, assertError, countBy, register, sessionCookie,
@@ -15,12 +14,7 @@ describeRequestRules({ path: LOGIN, field: 'email', limit: 4096, attempts: 10 })
 const email = 'buyer@example.com';
 const logIn = (options?: SendOptions) => api.post(LOGIN, { email, password: PASSWORD }, options);
 
-/** Sends a request without a body and checks the reply against the OpenAPI document. */
-async function call(method: string, path: string, headers: Record<string, string> = {}): Promise<Reply> {
-  const reply = await api.send(path, { method, headers });
-  assertDocumented(method, path, reply);
-  return reply;
-}
+const call = (method: string, path: string, headers?: Record<string, string>) => api.call(method, path, headers);
 
 describe('sessions', () => {
   before(async () => {

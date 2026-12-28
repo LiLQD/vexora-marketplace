@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.5.0
+  version: 0.6.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -390,6 +390,77 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/iam/me/sessions:
+    get:
+      operationId: listSessions
+      summary: The user's live sessions
+      description: >-
+        The current session first, then the most recently used, at most 100.
+        Secrets are never returned.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Live sessions
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    maxItems: 100
+                    items: {$ref: '#/components/schemas/Session'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    delete:
+      operationId: endOtherSessions
+      summary: End every session except the current one
+      description: >-
+        Also covers sessions beyond the 100 that are listed. Requests that a
+        browser sends for another origin are refused. Thirty deletions/minute/peer
+        IP, shared with ending one session.
+      security: [{session: []}]
+      responses:
+        '204':
+          description: Only the current session is left
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/iam/me/sessions/{id}:
+    delete:
+      operationId: endSession
+      summary: End one of the user's sessions
+      description: >-
+        Ending the current session logs out and clears its cookie. Malformed,
+        unknown, and ended sessions and those of other users get the same 404.
+        Requests that a browser sends for another origin are refused. Thirty
+        deletions/minute/peer IP.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Session ended; Set-Cookie is present only when it was the current one
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/SessionNotFound'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
   /api/v1/iam/me/password:
     put:
       operationId: changePassword
@@ -545,6 +616,17 @@ components:
         display_name: {type: [string, 'null'], minLength: 1, maxLength: 50, description: Null until the user chooses one}
         status: {type: string, enum: [pending_verification, active]}
         created_at: {type: string, format: date-time, description: UTC timestamp}
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, created_at, last_used_at, expires_at, user_agent, current]
+      properties:
+        id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time, description: Recorded at most every five minutes}
+        expires_at: {type: string, format: date-time, description: The absolute limit; seven days without use end it sooner}
+        user_agent: {type: [string, 'null'], minLength: 1, maxLength: 255, description: Sent by the client when the session was opened; unverified text that must be escaped}
+        current: {type: boolean, description: Whether this session made the request}
     Error:
       type: object
       required: [error]
@@ -686,6 +768,13 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     Unauthenticated:
       description: 'unauthenticated: no live session'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    SessionNotFound:
+      description: 'session_not_found: no live session of this user has this ID'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
