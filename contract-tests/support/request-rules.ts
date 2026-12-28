@@ -8,22 +8,26 @@ type Operation = {
   field: string;
   limit: number;
   attempts: number;
-  method?: 'POST' | 'PATCH';
+  documentedAs?: string;
+  method?: 'POST' | 'PATCH' | 'PUT';
   unsupported?: string[];
   /** Creates and logs in this account, for operations that need a session. */
   as?: string;
+  /** Runs once that account exists. */
+  prepare?: () => Promise<void>;
 };
 
 /** Rules shared by every JSON operation; only the field, size limit, and rate limit differ. */
 export function describeRequestRules(operation: Operation): void {
-  const { path, field, limit, attempts, method = 'POST', unsupported = ['GET', 'PUT', 'DELETE'], as } = operation;
+  const { path, field, limit, attempts, method = 'POST', unsupported = ['GET', 'PUT', 'DELETE'], as, prepare, documentedAs = path } = operation;
   describe(`${method} ${path} request rules`, () => {
     let session: Record<string, string> = {};
     const send = (body: string | Buffer, { headers, ...options }: SendOptions = {}) =>
-      api.json(method, path, body, { ...options, headers: { ...session, ...headers } });
+      api.json(method, path, body, { ...options, documentedAs, headers: { ...session, ...headers } });
     before(async () => {
       if (!as) return;
       await activate(as);
+      await prepare?.();
       session = { Cookie: sessionCookie(await api.post(LOGIN, { email: as, password: PASSWORD })) };
     });
 

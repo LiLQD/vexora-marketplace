@@ -141,6 +141,17 @@ describe('role changes with PostgreSQL', () => {
     expect(await change(other, other.userId, [])).toBe('last_admin');
   });
 
+  it('does not count an admin who cannot log in', async () => {
+    const [actor, inactive] = [await activeAdmin('only-active'), await activeAdmin('inactive')];
+    await admin.query(
+      "UPDATE iam.users SET status = 'pending_verification', password_hash = NULL WHERE id = $1",
+      [inactive.userId],
+    );
+    expect(await change(actor, actor.userId, [])).toBe('last_admin');
+    await admin.query('DELETE FROM iam.user_roles WHERE user_id = $1', [actor.userId]);
+    expect(await roles.grantFirstAdmin(actor.email, soon())).toBe('done');
+  });
+
   it('checks the admin again: session, password, and role', async () => {
     const [actor, other] = [await activeAdmin('checked'), await activeAdmin('second')];
     const target = await activeUser('unchanged');

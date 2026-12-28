@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.6.0
+  version: 0.7.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -60,12 +60,13 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [id, email, display_name, status, created_at]
+                required: [id, email, display_name, status, roles, created_at]
                 properties:
                   id: {type: string, format: uuid}
                   email: {type: string, format: email}
                   display_name: {type: 'null'}
                   status: {type: string, const: pending_verification}
+                  roles: {type: array, maxItems: 0}
                   created_at: {type: string, format: date-time, description: UTC timestamp}
         '400': {$ref: '#/components/responses/InvalidJSON'}
         '409': {$ref: '#/components/responses/EmailExists'}
@@ -596,6 +597,59 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/iam/admin/users/{id}/roles:
+    put:
+      operationId: replaceUserRoles
+      summary: Replace the roles of a user
+      description: >-
+        Admins only, with their current password. Applies at once, without a new
+        login. The last active admin cannot be removed; otherwise admins may give
+        up their own role. Each change is recorded in the audit log. Twenty
+        changes/minute/peer IP, and five wrong current passwords per 15 minutes
+        per user, shared with password and email changes. Requests that a browser
+        sends for another origin are refused. Maximum body 4096 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [roles, current_password]
+              properties:
+                roles: {$ref: '#/components/schemas/Roles'}
+                current_password: {type: string, format: password, writeOnly: true, example: a sufficiently long passphrase}
+      responses:
+        '200':
+          description: The roles that the user now has
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, roles]
+                properties:
+                  id: {type: string, format: uuid}
+                  roles: {$ref: '#/components/schemas/Roles'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '409': {$ref: '#/components/responses/RoleConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/InvalidPasswordChange'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -609,13 +663,19 @@ components:
   schemas:
     User:
       type: object
-      required: [id, email, display_name, status, created_at]
+      required: [id, email, display_name, status, roles, created_at]
       properties:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
         display_name: {type: [string, 'null'], minLength: 1, maxLength: 50, description: Null until the user chooses one}
         status: {type: string, enum: [pending_verification, active]}
+        roles: {$ref: '#/components/schemas/Roles'}
         created_at: {type: string, format: date-time, description: UTC timestamp}
+    Roles:
+      type: array
+      description: Empty for ordinary users
+      uniqueItems: true
+      items: {type: string, enum: [admin]}
     Session:
       type: object
       additionalProperties: false
@@ -775,6 +835,27 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     SessionNotFound:
       description: 'session_not_found: no live session of this user has this ID'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    AdminForbidden:
+      description: 'admin_required: the user is not an admin; or cross_origin_request: sent by a browser for another origin'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    UserNotFound:
+      description: 'user_not_found: no user has this ID'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    RoleConflict:
+      description: 'last_admin: the last admin cannot be removed; or user_not_verified: the user has not verified their email'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
