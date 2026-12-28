@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { Logger } from 'pino';
+import { CatalogModule } from './modules/catalog/index.js';
 import { IamModule } from './modules/iam/index.js';
 import { VendorModule } from './modules/vendor/index.js';
 import type { Config } from './shared/config/config.js';
@@ -11,6 +12,7 @@ import { FoundationModule } from './shared/foundation.module.js';
 export class AppModule {
   static forRoot(config: Config, logger: Logger): DynamicModule {
     const iam = IamModule.forRoot();
+    const vendor = VendorModule.forRoot(iam);
     return {
       module: AppModule,
       imports: [
@@ -18,7 +20,8 @@ export class AppModule {
         DatabaseModule.forRoot(config.database, logger),
         EmailModule.forRoot(config.smtp),
         iam,
-        VendorModule.forRoot(iam),
+        vendor,
+        CatalogModule.forRoot(iam, vendor),
       ],
     };
   }

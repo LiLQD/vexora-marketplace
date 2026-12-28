@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { parseStringObject } from './json-body.js';
+import { parseFlatObject } from './json-body.js';
 
-const parse = (text: string) => parseStringObject(Buffer.from(text), ['email', 'password']);
+const parse = (text: string) => parseFlatObject(Buffer.from(text), ['email', 'password']);
 
-describe('parseStringObject', () => {
+describe('parseFlatObject', () => {
   it.each([
     ['{}', {}],
     [' \t\r\n{ } \n', {}],
@@ -51,7 +51,7 @@ describe('parseStringObject', () => {
     expect(parse(text)).toBeUndefined();
   });
 
-  const parseList = (text: string) => parseStringObject(Buffer.from(text), ['email'], ['roles']);
+  const parseList = (text: string) => parseFlatObject(Buffer.from(text), ['email'], ['roles']);
 
   it.each([
     ['{"roles":[]}', { roles: [] }],
@@ -81,8 +81,42 @@ describe('parseStringObject', () => {
     expect(parseList(text)).toBeUndefined();
   });
 
+  const parsePrice = (text: string) => parseFlatObject(Buffer.from(text), ['email'], [], ['price']);
+
+  it.each([
+    ['{"price":0}', { price: 0 }],
+    ['{ "price" : 1500 , "email" : "a" }', { price: 1500, email: 'a' }],
+    ['{"price":-5}', { price: -5 }],
+    ['{"price":9007199254740991}', { price: Number.MAX_SAFE_INTEGER }],
+  ])('accepts the whole number in %s', (text, expected) => {
+    expect(parsePrice(text)).toEqual(expected);
+  });
+
+  it.each([
+    '{"price":}',
+    '{"price":"1500"}',
+    '{"price":1500.5}',
+    '{"price":1500.0}',
+    '{"price":1e3}',
+    '{"price":01500}',
+    '{"price":+1500}',
+    '{"price":- 1500}',
+    '{"price":0x10}',
+    '{"price":1 500}',
+    '{"price":1500"email":"a"}',
+    '{"price":NaN}',
+    '{"price":null}',
+    '{"price":[1500]}',
+    '{"price":9007199254740992}',
+    '{"price":1500,"price":1}',
+    '{"email":1500}',
+    '1500',
+  ])('rejects the number in %s', (text) => {
+    expect(parsePrice(text)).toBeUndefined();
+  });
+
   it('rejects invalid UTF-8', () => {
     const body = Buffer.concat([Buffer.from('{"email":"'), Buffer.from([0xff]), Buffer.from('"}')]);
-    expect(parseStringObject(body, ['email'])).toBeUndefined();
+    expect(parseFlatObject(body, ['email'])).toBeUndefined();
   });
 });

@@ -1,7 +1,6 @@
 import { notify } from '../../../shared/email/notify.js';
 import { AppError } from '../../../shared/errors/app-error.js';
-import { plainTextProblem } from '../../../shared/text/plain-text.js';
-import { tidyText } from '../domain/shop.js';
+import { plainTextProblem, tidyText } from '../../../shared/text/plain-text.js';
 import type { ReviewedShop, ShopOwners } from '../domain/shop-review.js';
 import {
   SETTABLE_STATUSES,
