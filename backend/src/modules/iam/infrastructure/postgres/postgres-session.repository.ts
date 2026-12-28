@@ -28,7 +28,12 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
     }
   }
 
-  async create(userId: string, digest: TokenDigest, signal: AbortSignal): Promise<boolean> {
+  async create(
+    userId: string,
+    digest: TokenDigest,
+    signal: AbortSignal,
+    replaced?: TokenDigest,
+  ): Promise<boolean> {
     return this.translated('create session', () =>
       this.database.transaction(signal, async (tx) => {
         // Locking the user makes simultaneous logins take turns cleaning up.
@@ -46,6 +51,7 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
               or(lte(sessions.expiresAt, now), lte(sessions.lastUsedAt, idleLimit)),
             ),
           );
+        if (replaced) await tx.delete(sessions).where(eq(sessions.secretHash, replaced));
         await tx.insert(sessions).values({
           userId,
           secretHash: digest,

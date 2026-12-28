@@ -182,7 +182,8 @@ paths:
         An unknown email, wrong password, and unverified account return the same
         401 after one password check each. Ten attempts/minute/peer IP, and five
         per 15 minutes for each combination of peer IP and email; a successful
-        login resets the second limit. Two password checks at a time per process.
+        login resets the second limit, and server failures do not count toward
+        it. A successful login ends the session whose cookie was sent. Two password checks at a time per process.
         Sessions end after 7 days without use and at most 30 days after login.
         Requests that a browser sends for another origin are refused. Maximum
         body 4096 bytes.

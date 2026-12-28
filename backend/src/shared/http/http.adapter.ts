@@ -44,10 +44,15 @@ export class HttpAdapter extends ExpressAdapter {
   /** Sends JSON exactly as documented: no charset parameter and never cached. */
   override reply(response: Response, body: unknown, statusCode?: number): void {
     if (statusCode !== undefined) response.statusCode = statusCode;
+    response.setHeader('Cache-Control', 'no-store');
+    if (body === undefined) {
+      // A 204 must not announce content.
+      response.end();
+      return;
+    }
     const payload = Buffer.from(`${JSON.stringify(body)}\n`);
     response.setHeader('Content-Type', 'application/json');
     response.setHeader('Content-Length', payload.length);
-    response.setHeader('Cache-Control', 'no-store');
     response.end(payload);
   }
 

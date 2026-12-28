@@ -32,8 +32,16 @@ describe('LogIn', () => {
     const first = await execute();
     expect(first.user).toBe(user);
     expect(verify).toHaveBeenCalledExactlyOnceWith('the password', 'encoded-hash');
-    expect(create).toHaveBeenCalledExactlyOnceWith(user.id, tokenDigest(first.secret), signal);
+    const digest = tokenDigest(first.secret);
+    expect(create).toHaveBeenCalledExactlyOnceWith(user.id, digest, signal, undefined);
     expect((await execute()).secret).not.toBe(first.secret);
+  });
+
+  it('replaces the session whose secret the client already had', async () => {
+    const { token, digest } = newToken();
+    const { secret } = await logIn.execute(user.email, 'the password', signal, token);
+    const expected = [user.id, tokenDigest(secret), signal, digest];
+    expect(create).toHaveBeenCalledExactlyOnceWith(...expected);
   });
 
   it.each<[string, string, () => unknown, string | undefined]>([

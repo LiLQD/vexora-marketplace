@@ -117,8 +117,10 @@ describe('sessions with PostgreSQL', () => {
 
     // An unexpected failure is logged without the secret's digest or the password hash.
     await admin.query('ALTER TABLE iam.sessions ADD CONSTRAINT injected CHECK (false)');
-    expect((await logIn(PASSWORD)).status).toBe(500);
+    // Failures that are not wrong guesses leave the five attempts untouched.
+    for (let i = 0; i < 5; i++) expect((await logIn(PASSWORD)).status).toBe(500);
     await admin.query('ALTER TABLE iam.sessions DROP CONSTRAINT injected');
+    expect((await logIn(PASSWORD)).status).toBe(201);
     expect(output).toContain('violates check constraint');
     for (const value of [secret, PASSWORD, '$argon2id$']) expect(output).not.toContain(value);
   });
@@ -137,6 +139,18 @@ describe('sessions with PostgreSQL', () => {
     // The next login deletes the two expired sessions and keeps the live ones.
     await open(userId);
     expect(await count(userId)).toBe(3);
+  });
+
+  it('replaces the session a browser already had, also of another user', async () => {
+    const [first, second] = [
+      await activeUser('first@example.com'),
+      await activeUser('second@example.com'),
+    ];
+    const [replaced, kept] = [await open(first), await open(first)];
+    expect(await sessions.create(second, newToken().digest, soon(), replaced)).toBe(true);
+    expect(await find(replaced)).toBeUndefined();
+    expect(await find(kept)).toMatchObject({ id: first });
+    expect(await count(second)).toBe(1);
   });
 
   it('records use at most every five minutes', async () => {

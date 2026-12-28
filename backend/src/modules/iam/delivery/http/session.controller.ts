@@ -51,7 +51,15 @@ export class SessionController {
     limit(this.attemptsByIpAndEmail, key);
 
     const signal = AbortSignal.timeout(TIME_LIMIT_MS);
-    const { user, secret } = await this.logIn.execute(email, password, signal);
+    const previous = readSessionCookie(request);
+    const { user, secret } = await this.logIn
+      .execute(email, password, signal, previous)
+      .catch((error: unknown) => {
+        // Counted up front to bound parallel guesses, but only a refusal is a guess.
+        const refused = error instanceof AppError && error.kind === 'unauthenticated';
+        if (!refused) this.attemptsByIpAndEmail.undo(key);
+        throw error;
+      });
     this.attemptsByIpAndEmail.reset(key);
     setSessionCookie(response, secret);
     return presentUser(user);

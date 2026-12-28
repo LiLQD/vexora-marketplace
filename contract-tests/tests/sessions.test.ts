@@ -54,6 +54,10 @@ describe('sessions', () => {
 
     const logout = await call('DELETE', LOGOUT, { Cookie: cookie });
     assert.equal(logout.status, 204);
+    // HTTP forbids Content-Length on a 204; the body itself is always dropped.
+    assert.equal(logout.headers['content-length'], undefined);
+    assert.equal(logout.headers['content-type'], undefined);
+    assert.equal(logout.headers['cache-control'], 'no-store');
     assert.match(logout.headers['set-cookie']![0]!, /^__Host-session=; Path=\/; Expires=Thu, 01 Jan 1970 .*Secure/);
     assertError(await call('GET', ME, { Cookie: cookie }), 401, 'unauthenticated');
     assert.equal((await call('DELETE', LOGOUT, { Cookie: cookie })).status, 204);
@@ -65,6 +69,17 @@ describe('sessions', () => {
     assert.notEqual(first, second);
     await call('DELETE', LOGOUT, { Cookie: first });
     assert.equal((await call('GET', ME, { Cookie: first })).status, 401);
+    assert.equal((await call('GET', ME, { Cookie: second })).status, 200);
+  });
+
+  test('replaces the session of a browser that logs in again', async () => {
+    const first = sessionCookie(await logIn());
+    const headers = { Cookie: first };
+    const refused = await api.post(LOGIN, { email, password: 'a wrong but long passphrase' }, { headers });
+    assertError(refused, 401, 'invalid_credentials');
+    assert.equal((await call('GET', ME, headers)).status, 200);
+    const second = sessionCookie(await logIn({ headers }));
+    assert.equal((await call('GET', ME, headers)).status, 401);
     assert.equal((await call('GET', ME, { Cookie: second })).status, 200);
   });
 
