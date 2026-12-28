@@ -6,6 +6,8 @@ import { LOGIN, PASSWORD, activate, api, assertError, sessionCookie } from './su
 type Operation = {
   path: string;
   field: string;
+  /** The field holds a whole number instead of a string. */
+  integer?: boolean;
   limit: number;
   attempts: number;
   documentedAs?: string;
@@ -19,9 +21,10 @@ type Operation = {
 
 /** Rules shared by every JSON operation; only the field, size limit, and rate limit differ. */
 export function describeRequestRules(operation: Operation): void {
-  const { path, field, limit, attempts, method = 'POST', unsupported = ['GET', 'PUT', 'DELETE'], as, prepare, documentedAs = path } = operation;
+  const { path, field, integer = false, limit, attempts, method = 'POST', unsupported = ['GET', 'PUT', 'DELETE'], as, prepare, documentedAs = path } = operation;
   describe(`${method} ${path} request rules`, () => {
     let session: Record<string, string> = {};
+    const [valid, wrongType] = integer ? ['1', '"1"'] : ['"x"', '1'];
     const send = (body: string | Buffer, { headers, ...options }: SendOptions = {}) =>
       api.json(method, path, body, { ...options, documentedAs, headers: { ...session, ...headers } });
     before(async () => {
@@ -45,14 +48,14 @@ export function describeRequestRules(operation: Operation): void {
         null: 'null',
         string: '"text"',
         'null field': `{"${field}":null}`,
-        'number field': `{"${field}":1}`,
+        'field of the wrong type': `{"${field}":${wrongType}}`,
         'object field': `{"${field}":{}}`,
-        'unknown field': `{"${field}":"x","role":"admin"}`,
-        'field name case': `{"${field.toUpperCase()}":"x"}`,
-        'duplicate field': `{"${field}":"x","${field}":"y"}`,
-        'escaped duplicate field': `{"${field}":"x","\\u00${field.charCodeAt(0).toString(16)}${field.slice(1)}":"y"}`,
+        'unknown field': `{"${field}":${valid},"role":"admin"}`,
+        'field name case': `{"${field.toUpperCase()}":${valid}}`,
+        'duplicate field': `{"${field}":${valid},"${field}":${valid}}`,
+        'escaped duplicate field': `{"${field}":${valid},"\\u00${field.charCodeAt(0).toString(16)}${field.slice(1)}":${valid}}`,
         'trailing object': '{} {}',
-        'trailing comma': `{"${field}":"x",}`,
+        'trailing comma': `{"${field}":${valid},}`,
         'invalid UTF-8': Buffer.concat([Buffer.from(`{"${field}":"`), Buffer.from([0xff]), Buffer.from('"}')]),
       };
       for (const [name, body] of Object.entries(malformed)) {
