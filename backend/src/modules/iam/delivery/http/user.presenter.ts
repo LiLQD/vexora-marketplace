@@ -6,5 +6,6 @@ export const presentUser = (user: User) => ({
   email: user.email,
   display_name: user.displayName,
   status: user.status,
+  roles: user.roles,
   created_at: user.createdAt.toISOString(),
 });

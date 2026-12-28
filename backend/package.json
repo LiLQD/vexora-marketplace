@@ -11,6 +11,7 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "migrate": "nest build && node dist/migrate.js",
+    "first-admin": "nest build && node dist/first-admin.js",
     "start:dev": "nest start --watch",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

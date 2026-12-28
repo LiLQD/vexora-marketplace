@@ -1,6 +1,6 @@
 COMPOSE := docker compose --env-file .env -f deployments/docker-compose.yml
 
-.PHONY: up down install check migrate run contract-test
+.PHONY: up down install check migrate first-admin run contract-test
 
 up:
 	$(COMPOSE) up -d --wait --wait-timeout 90
@@ -18,6 +18,10 @@ check: install
 # Applies pending migrations to DATABASE_URL.
 migrate:
 	cd backend && pnpm migrate
+
+# Makes the verified account EMAIL=... the first admin.
+first-admin:
+	cd backend && EMAIL="$$EMAIL" pnpm first-admin
 
 run:
 	cd backend && pnpm start:dev

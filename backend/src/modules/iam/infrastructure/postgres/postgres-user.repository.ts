@@ -8,8 +8,9 @@ import {
 import type { Database } from '../../../../shared/database/database.js';
 import { AppError } from '../../../../shared/errors/app-error.js';
 import type { ProfileRepository } from '../../domain/display-name.js';
+import type { Role } from '../../domain/role.js';
 import type { Account, User, UserRepository } from '../../domain/user.js';
-import { users } from './schema.js';
+import { userRoles, users } from './schema.js';
 
 const UNAVAILABLE = 'Accounts are temporarily unavailable';
 
@@ -19,6 +20,11 @@ export const publicUser = {
   email: users.email,
   displayName: users.displayName,
   status: users.status,
+  // user_roles has no id column, so this works even where Drizzle leaves out table names.
+  roles: sql<Role[]>`ARRAY(
+    SELECT granted.role FROM ${userRoles} AS granted
+    WHERE granted.user_id = ${users.id} ORDER BY granted.role
+  )`,
   createdAt: users.createdAt,
 };
 

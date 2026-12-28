@@ -2,8 +2,7 @@ import { AppError } from '../../../shared/errors/app-error.js';
 import type { SessionListRepository, SessionSummary } from '../domain/session-list.js';
 import { type TokenDigest, tokenDigest } from '../domain/token.js';
 import { sessionEnded } from './current-password.js';
-
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+import { isUuid } from './uuid.js';
 
 /** Lets users see and end their own sessions. `secret` belongs to the session that asks. */
 export class ManageSessions {
@@ -16,7 +15,7 @@ export class ManageSessions {
   /** Returns whether the session that asked was the one that ended. */
   async end(userId: string, secret: string, id: string, signal: AbortSignal): Promise<boolean> {
     const current = digestOf(secret);
-    if (!UUID.test(id)) throw notFound();
+    if (!isUuid(id)) throw notFound();
     const outcome = await this.sessions.removeOne(userId, current, id, signal);
     if (outcome === 'session_ended') throw sessionEnded();
     if (outcome === 'not_found') throw notFound();

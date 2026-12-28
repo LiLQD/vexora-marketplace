@@ -3,6 +3,7 @@ import type { Config } from '../../shared/config/config.js';
 import { Database } from '../../shared/database/database.js';
 import { AuthenticateSession } from './application/authenticate-session.js';
 import { ChangePassword } from './application/change-password.js';
+import { ChangeRoles } from './application/change-roles.js';
 import { ConfirmEmailChange } from './application/confirm-email-change.js';
 import { ConfirmPasswordReset } from './application/confirm-password-reset.js';
 import { ConfirmVerification } from './application/confirm-verification.js';
@@ -19,6 +20,7 @@ import { PasswordGuesses } from './delivery/http/password-guesses.js';
 import { PasswordController } from './delivery/http/password.controller.js';
 import { ProfileController } from './delivery/http/profile.controller.js';
 import { RegistrationController } from './delivery/http/registration.controller.js';
+import { RoleController } from './delivery/http/role.controller.js';
 import { SessionListController } from './delivery/http/session-list.controller.js';
 import { SessionController } from './delivery/http/session.controller.js';
 import { VerificationController } from './delivery/http/verification.controller.js';
@@ -29,6 +31,7 @@ import {
   PostgresPasswordChangeRepository,
   PostgresPasswordResetRepository,
 } from './infrastructure/postgres/postgres-password.repositories.js';
+import { PostgresRoleRepository } from './infrastructure/postgres/postgres-role.repository.js';
 import { PostgresSessionRepository } from './infrastructure/postgres/postgres-session.repository.js';
 import { PostgresUserRepository } from './infrastructure/postgres/postgres-user.repository.js';
 import { PostgresVerificationRepository } from './infrastructure/postgres/postgres-verification.repository.js';
@@ -47,8 +50,9 @@ export class IamModule {
         PasswordController,
         ProfileController,
         EmailChangeController,
+        RoleController,
       ],
-      // Lets other modules use @UseGuards(SessionGuard) and @CurrentUser().
+      // Lets other modules use SessionGuard, AdminGuard, and @CurrentUser().
       exports: [AuthenticateSession],
       providers: [
         Argon2PasswordHasher,
@@ -82,6 +86,11 @@ export class IamModule {
         {
           provide: PostgresEmailChangeRepository,
           useFactory: (database: Database) => new PostgresEmailChangeRepository(database),
+          inject: [Database],
+        },
+        {
+          provide: PostgresRoleRepository,
+          useFactory: (database: Database) => new PostgresRoleRepository(database),
           inject: [Database],
         },
         { provide: SmtpMailer, useFactory: () => new SmtpMailer(smtp) },
@@ -177,6 +186,15 @@ export class IamModule {
           provide: LogOut,
           useFactory: (sessions: PostgresSessionRepository) => new LogOut(sessions),
           inject: [PostgresSessionRepository],
+        },
+        {
+          provide: ChangeRoles,
+          useFactory: (
+            users: PostgresUserRepository,
+            passwords: Argon2PasswordHasher,
+            roles: PostgresRoleRepository,
+          ) => new ChangeRoles(users, passwords, roles),
+          inject: [PostgresUserRepository, Argon2PasswordHasher, PostgresRoleRepository],
         },
         {
           provide: ManageSessions,

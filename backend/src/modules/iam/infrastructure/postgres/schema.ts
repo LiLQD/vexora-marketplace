@@ -1,4 +1,13 @@
-import { customType, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  customType,
+  jsonb,
+  pgSchema,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { ROLES } from '../../domain/role.js';
 
 // Describes migrations/iam for typed queries; the SQL files define the schema.
 const iam = pgSchema('iam');
@@ -15,6 +24,30 @@ export const users = iam.table('users', {
   emailVerifiedAt: instant('email_verified_at'),
   createdAt: instant('created_at').notNull().defaultNow(),
   updatedAt: instant('updated_at').notNull().defaultNow(),
+});
+
+export const userRoles = iam.table(
+  'user_roles',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ROLES }).notNull(),
+    grantedAt: instant('granted_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.role] })],
+);
+
+/** Rows are only ever added. */
+export const auditEvents = iam.table('audit_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  occurredAt: instant('occurred_at').notNull(),
+  action: text('action').notNull(),
+  /** Null when an operator acted from the command line. */
+  actorId: uuid('actor_id'),
+  targetId: uuid('target_id').notNull(),
+  details: jsonb('details').notNull(),
+  requestId: text('request_id'),
 });
 
 /** One current token per user; a resend replaces the row. */
