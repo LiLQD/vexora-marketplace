@@ -27,7 +27,7 @@ rm cookies.txt
 - The name holds at most 50 characters and the description 500. Both are required and trimmed, and only the description may contain line breaks. Names are not unique.
 - `PATCH` changes only the fields it is given. Without any it returns 422.
 - Without a shop, `GET` and `PATCH` return 404 `shop_not_found`.
-- New shops are `pending`. Nothing else is possible until shop review exists.
+- New shops are `pending` until an admin [reviews](shop-review.md) them. Editing a rejected shop sends it back for review. Editing an approved one returns 409 `shop_approved`.
 - Limits per process: 10 applications and 20 updates per minute per address.
 
 ## Known limits
