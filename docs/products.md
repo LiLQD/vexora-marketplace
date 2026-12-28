@@ -33,6 +33,7 @@ curl -i -b cookies.txt http://localhost:8080/api/v1/catalog/products
 - `PATCH` changes only the fields it is given. A published product stays published.
 - The list shows the newest first, 20 per page, without descriptions. Pass `next_cursor` as `?cursor=` for the next page.
 - A product of another shop returns the same 404 `product_not_found` as an unknown one.
+- Answers include the [stock](stock.md), which starts at 0.
 - Products cannot be deleted, because orders will refer to them.
 - Limits per process and address, per minute: 30 new products, 60 updates, and 60 status changes.
 
