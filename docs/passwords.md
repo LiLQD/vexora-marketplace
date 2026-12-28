@@ -42,9 +42,9 @@ Then [log in](sessions.md) with the new password.
 
 ## Behavior
 
-- A change returns 204 with a new session cookie. Every other session ends, and a pending reset stops working.
+- A change returns 204 with a new session cookie. Every other session ends, and a pending reset or [email change](profile.md) stops working.
 - A wrong current password returns 422 `incorrect_password`. If the session ended or the password changed while the request ran, the answer is 401.
 - A reset request returns the same 202 after about three seconds, whatever the account state. Only verified accounts get an email. Problems are logged with a fixed `stage`, as for [verification](email-verification.md).
-- A confirmed reset returns 200, ends every session, and does not log in. Invalid, expired, used, and replaced tokens all return 422 `invalid_reset_token`. A refused password leaves the token usable.
+- A confirmed reset returns 200, ends every session, cancels a pending email change, and does not log in. Invalid, expired, used, and replaced tokens all return 422 `invalid_reset_token`. A refused password leaves the token usable.
 - Both send a notification. If that fails, the log says so and the new password still applies.
-- Limits per process: 10 changes per minute per address; 5 wrong current passwords per 15 minutes per user; 10 reset requests per minute per address and 5 per hour per email; 20 confirmations per minute per address.
+- Limits per process: 10 changes per minute per address; 5 wrong current passwords per 15 minutes per user, shared with email changes; 10 reset requests per minute per address and 5 per hour per email; 20 confirmations per minute per address.
