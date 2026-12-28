@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.13.0
+  version: 0.14.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1017,7 +1017,8 @@ paths:
         Needs an approved shop. The price is a whole number of VND from 1000 to
         1000000000, written without a fraction, exponent, or quotes. The name holds
         at most 120 Unicode characters and the description 5000; both are trimmed,
-        and only the description may contain line breaks. Requests that a browser
+        and only the description may contain line breaks. The category is optional
+        until the product is published. Requests that a browser
         sends for another origin are refused. Thirty products/minute/peer IP.
         Maximum body 65536 bytes.
       security: [{session: []}]
@@ -1033,6 +1034,7 @@ paths:
                 name: {type: string, example: Túi vải}
                 description: {type: string, example: Handmade cotton bag}
                 price: {type: integer, example: 150000}
+                category_id: {type: string, format: uuid}
       responses:
         '201':
           description: Draft saved
@@ -1110,7 +1112,8 @@ paths:
       description: >-
         Changes only the given fields, at least one, with the rules of creation.
         Also works while the shop is suspended. A published product stays
-        published. Requests that a browser sends for another origin are refused.
+        published. A category can be replaced, but not removed. Requests that a
+        browser sends for another origin are refused.
         Sixty updates/minute/peer IP. Maximum body 65536 bytes.
       security: [{session: []}]
       parameters:
@@ -1130,6 +1133,7 @@ paths:
                 name: {type: string, example: Túi vải}
                 description: {type: string, example: Handmade cotton bag}
                 price: {type: integer, example: 150000}
+                category_id: {type: string, format: uuid}
       responses:
         '200':
           description: The updated product
@@ -1153,7 +1157,7 @@ paths:
       operationId: setProductStatus
       summary: Publish a product, or take it back to draft
       description: >-
-        Publishing needs an approved shop; taking back does not. Requests that a
+        Publishing needs an approved shop and a category; taking back does not. Requests that a
         browser sends for another origin are refused. Sixty changes/minute/peer
         IP. Maximum body 1024 bytes.
       security: [{session: []}]
@@ -1184,7 +1188,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/CrossOrigin'}
         '404': {$ref: '#/components/responses/ProductNotFound'}
-        '409': {$ref: '#/components/responses/SellerShopNotApproved'}
+        '409': {$ref: '#/components/responses/PublishConflict'}
         '413': {$ref: '#/components/responses/VerificationTooLarge'}
         '415': {$ref: '#/components/responses/MediaType'}
         '422': {$ref: '#/components/responses/Validation'}
@@ -1234,6 +1238,136 @@ paths:
         '413': {$ref: '#/components/responses/VerificationTooLarge'}
         '415': {$ref: '#/components/responses/MediaType'}
         '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/categories:
+    get:
+      operationId: listCategories
+      summary: All categories, in the order of the Vietnamese alphabet
+      description: Needs no login.
+      security: []
+      responses:
+        '200':
+          description: The whole list
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items: {$ref: '#/components/schemas/Category'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/admin/categories:
+    post:
+      operationId: createCategory
+      summary: Create a category
+      description: >-
+        Admins only. The name holds at most 60 Unicode characters and is trimmed.
+        The slug holds 3 to 50 lowercase letters, digits, and single hyphens, and
+        can never change. Both are unique; names that differ only in case are the
+        same. Requests that a browser sends for another origin are refused. Thirty
+        categories/minute/peer IP. Maximum body 1024 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, slug]
+              properties:
+                name: {type: string, example: Túi xách}
+                slug: {type: string, example: tui-xach}
+      responses:
+        '201':
+          description: The new category
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Category'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '409': {$ref: '#/components/responses/CategoryTaken'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/admin/categories/{id}:
+    patch:
+      operationId: renameCategory
+      summary: Change the name of a category
+      description: >-
+        Admins only, with the rules of creation. The slug stays. Requests that a
+        browser sends for another origin are refused. Thirty changes/minute/peer
+        IP. Maximum body 1024 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, example: Túi xách}
+      responses:
+        '200':
+          description: The renamed category
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Category'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '404': {$ref: '#/components/responses/CategoryNotFound'}
+        '409': {$ref: '#/components/responses/CategoryTaken'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    delete:
+      operationId: deleteCategory
+      summary: Delete a category that no product uses
+      description: >-
+        Admins only. Drafts count as well. Requests that a browser sends for
+        another origin are refused. Thirty deletions/minute/peer IP.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Deleted
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '404': {$ref: '#/components/responses/CategoryNotFound'}
+        '409': {$ref: '#/components/responses/CategoryInUse'}
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
@@ -1316,6 +1450,14 @@ components:
         owner_id: {type: string, format: uuid}
         version: {type: string, description: Changes with every edit by the owner; send it back with the review}
         submitted_at: {type: string, format: date-time, description: When the shop last started waiting for review}
+    Category:
+      type: object
+      additionalProperties: false
+      required: [id, name, slug]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 60}
+        slug: {type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', minLength: 3, maxLength: 50}
     Stock:
       type: object
       additionalProperties: false
@@ -1327,24 +1469,34 @@ components:
     ProductSummary:
       type: object
       additionalProperties: false
-      required: [id, name, price, status, stock, created_at, updated_at]
+      required: [id, name, price, status, category, stock, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, minLength: 1, maxLength: 120}
         price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
         status: {type: string, enum: [draft, published]}
+        category:
+          description: Null until the seller chooses one
+          oneOf:
+            - {$ref: '#/components/schemas/Category'}
+            - {type: 'null'}
         stock: {$ref: '#/components/schemas/Stock'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
     Product:
       type: object
       additionalProperties: false
-      required: [id, name, description, price, status, stock, created_at, updated_at]
+      required: [id, name, description, price, status, category, stock, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, minLength: 1, maxLength: 120}
         price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
         status: {type: string, enum: [draft, published]}
+        category:
+          description: Null until the seller chooses one
+          oneOf:
+            - {$ref: '#/components/schemas/Category'}
+            - {type: 'null'}
         stock: {$ref: '#/components/schemas/Stock'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -1595,6 +1747,34 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     SellerShopNotApproved:
       description: 'shop_not_approved: the user has no shop, or it is not approved'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    CategoryNotFound:
+      description: 'category_not_found: no such category'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    CategoryTaken:
+      description: 'name_taken or slug_taken: another category has it'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    CategoryInUse:
+      description: 'category_in_use: at least one product uses the category'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    PublishConflict:
+      description: 'shop_not_approved: the user has no shop, or it is not approved; or category_required: the product has no category'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

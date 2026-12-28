@@ -18,6 +18,7 @@ const UNKNOWN = '00000000-0000-4000-8000-000000000000';
 const ADMIN = 'admin@example.com';
 const DETAILS = { name: 'Túi vải', description: 'Handmade.\nCotton.', price: 150_000 };
 let admin: string;
+let category: { id: string; name: string; slug: string };
 
 async function logIn(email: string): Promise<string> {
   await activate(email);
@@ -40,11 +41,14 @@ const setStock = (Cookie: string, id: string, quantity: number, expected_quantit
   put(STOCK, id, { quantity, expected_quantity }, Cookie, headers);
 const list = (Cookie: string, query = '') => api.call('GET', PRODUCTS + query, { Cookie }, PRODUCTS);
 
-// Runs first: the other tests need this admin.
-test('starts with one admin', async () => {
+// Runs first: the other tests need this admin and category.
+test('starts with one admin and a category', async () => {
   admin = await logIn(ADMIN);
   const { ok, output } = await stack.firstAdmin(ADMIN);
   assert.ok(ok, output);
+  const reply = await api.post('/api/v1/catalog/admin/categories', { name: 'Túi', slug: 'bags' }, { headers: { Cookie: admin } });
+  assert.equal(reply.status, 201, reply.text);
+  category = reply.json;
 });
 
 const unknown = (path: string) => ({ path: path.replace('{id}', UNKNOWN), documentedAs: path });
@@ -67,12 +71,12 @@ describeRequestRules({
 describe('products', () => {
   test('are created as drafts, edited, published, and taken back', async () => {
     const { cookie } = await seller('journey');
-    const created = await create(cookie, { ...DETAILS, name: `  ${DETAILS.name} ` });
+    const created = await create(cookie, { ...DETAILS, name: `  ${DETAILS.name} `, category_id: category.id });
     assert.equal(created.status, 201, created.text);
     const { id, created_at, updated_at, ...rest } = created.json;
     assert.match(id, UUID_V4);
     assert.ok(created_at && updated_at);
-    assert.deepEqual(rest, { ...DETAILS, status: 'draft', stock: { quantity: 0, reserved: 0, available: 0 } });
+    assert.deepEqual(rest, { ...DETAILS, status: 'draft', category, stock: { quantity: 0, reserved: 0, available: 0 } });
     assert.deepEqual((await find(cookie, id.toUpperCase())).json, created.json);
 
     const updated = await update(cookie, id, { price: 1_000_000_000 });
@@ -95,7 +99,7 @@ describe('products', () => {
     assertError(await create(cookie), 409, 'shop_not_approved');
 
     const owner = await seller('suspended');
-    const { id } = (await create(owner.cookie)).json;
+    const { id } = (await create(owner.cookie, { ...DETAILS, category_id: category.id })).json;
     assert.equal((await setStatus(owner.cookie, id, 'published')).status, 200);
     assert.equal((await put(SHOP_STATUS, owner.shopId, { status: 'suspended', reason: 'Test' }, admin)).status, 200);
     assertError(await create(owner.cookie), 409, 'shop_not_approved');
