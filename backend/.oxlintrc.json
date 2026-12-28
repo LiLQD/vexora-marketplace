@@ -12,7 +12,14 @@
       {
         "patterns": [
           {
-            "group": ["**/iam/**", "**/vendor/**", "!**/iam/index.js", "!**/vendor/index.js"],
+            "group": [
+              "**/iam/**",
+              "**/vendor/**",
+              "**/catalog/**",
+              "!**/iam/index.js",
+              "!**/vendor/index.js",
+              "!**/catalog/index.js"
+            ],
             "message": "Import another module only through its index.ts."
           }
         ]

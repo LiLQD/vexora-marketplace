@@ -151,13 +151,13 @@ describe('ListShops', () => {
     list.mockResolvedValue(many);
     const page = await execute();
     expect(list).toHaveBeenLastCalledWith('pending', undefined, 21, signal);
-    expect(page.shops).toEqual(many.slice(0, 20));
+    expect(page.items).toEqual(many.slice(0, 20));
 
     list.mockResolvedValue(many.slice(0, 20));
     const last = await execute(page.nextCursor!, 'rejected');
     const position = { id: SHOP, submittedAt: shop.submittedAt };
     expect(list).toHaveBeenLastCalledWith('rejected', position, 21, signal);
-    expect(last.shops).toHaveLength(20);
+    expect(last.items).toHaveLength(20);
     expect(last.nextCursor).toBeNull();
   });
 

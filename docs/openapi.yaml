@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.11.0
+  version: 0.12.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1009,6 +1009,188 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/products:
+    post:
+      operationId: createProduct
+      summary: Create a draft product in the user's shop
+      description: >-
+        Needs an approved shop. The price is a whole number of VND from 1000 to
+        1000000000, written without a fraction, exponent, or quotes. The name holds
+        at most 120 Unicode characters and the description 5000; both are trimmed,
+        and only the description may contain line breaks. Requests that a browser
+        sends for another origin are refused. Thirty products/minute/peer IP.
+        Maximum body 65536 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, description, price]
+              properties:
+                name: {type: string, example: Túi vải}
+                description: {type: string, example: Handmade cotton bag}
+                price: {type: integer, example: 150000}
+      responses:
+        '201':
+          description: Draft saved
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Product'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/SellerShopNotApproved'}
+        '413': {$ref: '#/components/responses/ProductTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    get:
+      operationId: listOwnProducts
+      summary: The user's products, the newest first
+      description: Twenty per page, without descriptions. Empty for a user without a shop.
+      security: [{session: []}]
+      parameters:
+        - in: query
+          name: cursor
+          description: The next_cursor of the previous page
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [products, next_cursor]
+                properties:
+                  products:
+                    type: array
+                    maxItems: 20
+                    items: {$ref: '#/components/schemas/ProductSummary'}
+                  next_cursor: {type: [string, 'null'], description: Null on the last page}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/products/{id}:
+    get:
+      operationId: getOwnProduct
+      summary: One of the user's products
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The product
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Product'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/ProductNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    patch:
+      operationId: updateProduct
+      summary: Change a product
+      description: >-
+        Changes only the given fields, at least one, with the rules of creation.
+        Also works while the shop is suspended. A published product stays
+        published. Requests that a browser sends for another origin are refused.
+        Sixty updates/minute/peer IP. Maximum body 65536 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {type: string, example: Túi vải}
+                description: {type: string, example: Handmade cotton bag}
+                price: {type: integer, example: 150000}
+      responses:
+        '200':
+          description: The updated product
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Product'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/ProductNotFound'}
+        '413': {$ref: '#/components/responses/ProductTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/products/{id}/status:
+    put:
+      operationId: setProductStatus
+      summary: Publish a product, or take it back to draft
+      description: >-
+        Publishing needs an approved shop; taking back does not. Requests that a
+        browser sends for another origin are refused. Sixty changes/minute/peer
+        IP. Maximum body 1024 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: {type: string, enum: [draft, published]}
+      responses:
+        '200':
+          description: The changed product
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Product'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/ProductNotFound'}
+        '409': {$ref: '#/components/responses/SellerShopNotApproved'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -1088,6 +1270,29 @@ components:
         owner_id: {type: string, format: uuid}
         version: {type: string, description: Changes with every edit by the owner; send it back with the review}
         submitted_at: {type: string, format: date-time, description: When the shop last started waiting for review}
+    ProductSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, price, status, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 120}
+        price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
+        status: {type: string, enum: [draft, published]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    Product:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, price, status, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 120}
+        price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
+        status: {type: string, enum: [draft, published]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        description: {type: string, minLength: 1, maxLength: 5000}
     Error:
       type: object
       required: [error]
@@ -1320,6 +1525,27 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     ShopStatusConflict:
       description: 'own_shop: another admin has to decide; shop_not_approved: only an approved shop can be suspended; shop_not_suspended: nothing to restore; or shop_changed: the owner changed the shop after it was read'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ProductNotFound:
+      description: 'product_not_found: no such product in the shop of this user'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    SellerShopNotApproved:
+      description: 'shop_not_approved: the user has no shop, or it is not approved'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ProductTooLarge:
+      description: 'body_too_large: exceeds 65536 bytes'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

@@ -6,6 +6,7 @@ import { ChangeShopStatus } from './application/change-shop-status.js';
 import { ListShops } from './application/list-shops.js';
 import { ManageOwnShop } from './application/manage-own-shop.js';
 import { ReviewShop } from './application/review-shop.js';
+import { SellerShops } from './application/seller-shops.js';
 import { ViewShop } from './application/view-shop.js';
 import { OwnShopController } from './delivery/http/own-shop.controller.js';
 import { PublicShopController } from './delivery/http/public-shop.controller.js';
@@ -28,7 +29,13 @@ export class VendorModule {
         ShopReviewController,
         ShopStatusController,
       ],
+      exports: [SellerShops],
       providers: [
+        {
+          provide: SellerShops,
+          useFactory: (shops: PostgresShopRepository) => new SellerShops(shops),
+          inject: [PostgresShopRepository],
+        },
         {
           provide: PostgresShopRepository,
           useFactory: (database: Database) => new PostgresShopRepository(database),

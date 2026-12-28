@@ -29,7 +29,7 @@ export class ShopReviewController {
       cursor: cursor === undefined ? undefined : textOf(cursor),
     };
     const page = await this.listShops.execute(input, AbortSignal.timeout(TIME_LIMIT_MS));
-    return { shops: page.shops.map(presentReviewedShop), next_cursor: page.nextCursor };
+    return { shops: page.items.map(presentReviewedShop), next_cursor: page.nextCursor };
   }
 
   @Put(':id/review')

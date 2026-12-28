@@ -1,0 +1,16 @@
+# Catalog roadmap
+
+Status: Approved on 2026-12-28. Each feature needs its own plan and approval.
+
+| Feature | Result | State |
+| --- | --- | --- |
+| 1. [Products](products.md) | A seller creates, edits, and publishes products with a price | Implemented |
+| 2. Stock | A seller sets quantities, and `order` can later reserve them without overselling | Planned |
+| 3. Categories | Admins manage categories, and sellers choose one per product | Planned |
+| 4. Public catalog | Anyone can view and browse published products, by shop or category | Planned |
+
+Not included in v1: variants such as size or color, images, discounts, and full-text search.
+
+## To settle in later features
+
+- Feature 4 must show a product only while its shop is approved and the shop's owner is active. Publishing checks the shop once, and it can be suspended afterwards.

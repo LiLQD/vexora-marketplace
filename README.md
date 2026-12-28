@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products.
 
 ## Prerequisites
 
@@ -100,6 +100,11 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Shop review](docs/shop-review.md)
 - [Public shop](docs/public-shop.md)
 
+## Catalog
+
+- [Roadmap](docs/catalog-roadmap.md)
+- [Products](docs/products.md)
+
 ## Architecture decisions
 
 - [Money as int64 in VND](docs/adr/001-money-as-int64.md)
@@ -118,6 +123,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Module boundaries](docs/adr/014-module-boundaries.md)
 - [Shop review](docs/adr/015-shop-review.md)
 - [Public shop and suspension](docs/adr/016-public-shop.md)
+- [Money in TypeScript, and products without variants](docs/adr/017-money-and-products.md)
 
 ## Evolution log
 
@@ -136,3 +142,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Vendor shop application: the second module, with its own schema and a lint rule that keeps it out of IAM's internals.
 - Vendor shop review: admins decide about the exact version they read, with a paged queue and a history.
 - Vendor public shop: a public page that follows the owner's account at once, and shop suspension. This completes the vendor module for v1.
+- Catalog products: drafts and published products with exact VND prices.

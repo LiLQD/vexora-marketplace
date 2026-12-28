@@ -1,4 +1,4 @@
-import { plainTextProblem } from '../../../shared/text/plain-text.js';
+import { plainTextProblem, tidyText } from '../../../shared/text/plain-text.js';
 
 export const SHOP_STATUSES = ['pending', 'approved', 'rejected', 'suspended'] as const;
 export type ShopStatus = (typeof SHOP_STATUSES)[number];
@@ -41,9 +41,6 @@ function slugProblem(slug: string): string | undefined {
 
 /** Whether a shop could have this slug. */
 export const isSlug = (text: string): boolean => slugProblem(text) === undefined;
-
-/** Removes surrounding whitespace, and uses one kind of line break. */
-export const tidyText = (text: string): string => text.replaceAll('\r\n', '\n').trim();
 
 /** Tidies the texts. The slug must be exact. */
 export function cleanDetails<T extends Partial<ShopDetails>>(details: T): T {

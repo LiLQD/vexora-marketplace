@@ -16,3 +16,6 @@ export function plainTextProblem(
   }
   return undefined;
 }
+
+/** Removes surrounding whitespace, and uses one kind of line break. */
+export const tidyText = (text: string): string => text.replaceAll('\r\n', '\n').trim();
