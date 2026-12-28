@@ -10,6 +10,7 @@ useStack();
 const PRODUCTS = '/api/v1/catalog/products';
 const PRODUCT = '/api/v1/catalog/products/{id}';
 const STATUS = '/api/v1/catalog/products/{id}/status';
+const STOCK = '/api/v1/catalog/products/{id}/stock';
 const SHOP = '/api/v1/vendor/shop';
 const REVIEW = '/api/v1/vendor/admin/shops/{id}/review';
 const SHOP_STATUS = '/api/v1/vendor/admin/shops/{id}/status';
@@ -35,6 +36,8 @@ const find = (Cookie: string, id: string) => api.call('GET', PRODUCT.replace('{i
 const update = (Cookie: string, id: string, body: unknown, headers = {}) =>
   api.patch(PRODUCT.replace('{id}', id), body, { documentedAs: PRODUCT, headers: { Cookie, ...headers } });
 const setStatus = (Cookie: string, id: string, status: string, headers = {}) => put(STATUS, id, { status }, Cookie, headers);
+const setStock = (Cookie: string, id: string, quantity: number, expected_quantity: number, headers = {}) =>
+  put(STOCK, id, { quantity, expected_quantity }, Cookie, headers);
 const list = (Cookie: string, query = '') => api.call('GET', PRODUCTS + query, { Cookie }, PRODUCTS);
 
 // Runs first: the other tests need this admin.
@@ -56,6 +59,10 @@ describeRequestRules({
   ...unknown(STATUS), method: 'PUT', field: 'status', limit: 1024, attempts: 60, unsupported: ['GET', 'POST', 'DELETE'],
   as: 'rules-status@example.com',
 });
+describeRequestRules({
+  ...unknown(STOCK), method: 'PUT', field: 'quantity', integer: true, limit: 1024, attempts: 60, unsupported: ['GET', 'POST', 'DELETE'],
+  as: 'rules-stock@example.com',
+});
 
 describe('products', () => {
   test('are created as drafts, edited, published, and taken back', async () => {
@@ -65,7 +72,7 @@ describe('products', () => {
     const { id, created_at, updated_at, ...rest } = created.json;
     assert.match(id, UUID_V4);
     assert.ok(created_at && updated_at);
-    assert.deepEqual(rest, { ...DETAILS, status: 'draft' });
+    assert.deepEqual(rest, { ...DETAILS, status: 'draft', stock: { quantity: 0, reserved: 0, available: 0 } });
     assert.deepEqual((await find(cookie, id.toUpperCase())).json, created.json);
 
     const updated = await update(cookie, id, { price: 1_000_000_000 });
@@ -135,6 +142,28 @@ describe('products', () => {
     assert.equal((await find(cookie, id)).json.price, DETAILS.price);
   });
 
+  test('have a stock that changes only from the value the seller saw', async () => {
+    const [{ cookie, shopId }, other] = [await seller('stock'), await seller('stock-other')];
+    const { id } = (await create(cookie)).json;
+    // The second time stands for a client that never saw the first answer.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const reply = await setStock(cookie, id, 1_000_000, 0);
+      assert.equal(reply.status, 200, reply.text);
+      assert.deepEqual(reply.json.stock, { quantity: 1_000_000, reserved: 0, available: 1_000_000 });
+    }
+    assertError(await setStock(cookie, id, 5, 0), 409, 'stock_changed');
+    assert.equal((await list(cookie)).json.products[0].stock.quantity, 1_000_000);
+
+    assertError(await setStock(other.cookie, id, 5, 1_000_000), 404, 'product_not_found');
+    assertError(await setStock('', id, 5, 1_000_000), 401, 'unauthenticated');
+    const crossSite = { 'Sec-Fetch-Site': 'same-site' };
+    assertError(await setStock(cookie, id, 5, 1_000_000, crossSite), 403, 'cross_origin_request');
+    assertError(await setStock(cookie, id, -1, 1_000_001), 422, 'validation_failed', ['expected_quantity', 'quantity']);
+
+    assert.equal((await put(SHOP_STATUS, shopId, { status: 'suspended', reason: 'Test' }, admin)).status, 200);
+    assert.equal((await setStock(cookie, id, 5, 1_000_000)).json.stock.available, 5);
+  });
+
   test('accept the longest texts even when fully escaped', async () => {
     const { cookie } = await seller('longest');
     const [name, description] = [120, 5_000].map((length) => '\\ud83d\\udd11'.repeat(length));
@@ -160,7 +189,7 @@ describe('products', () => {
     const { cookie } = await seller('outage');
     const { id } = (await create(cookie)).json;
     await stack.stopDatabase();
-    for (const reply of [await create(cookie), await list(cookie), await find(cookie, id), await setStatus(cookie, id, 'published')]) {
+    for (const reply of [await create(cookie), await list(cookie), await find(cookie, id), await setStatus(cookie, id, 'published'), await setStock(cookie, id, 5, 0)]) {
       assertError(reply, 503, 'database_unavailable');
     }
   });

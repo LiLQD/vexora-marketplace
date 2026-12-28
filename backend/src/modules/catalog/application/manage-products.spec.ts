@@ -11,6 +11,7 @@ const product: Product = {
   ...details,
   id: ID,
   status: 'draft',
+  stock: { quantity: 10, reserved: 3 },
   createdAt: new Date('2026-12-28T01:02:03.456Z'),
   updatedAt: new Date(),
 };
@@ -18,8 +19,12 @@ const create = vi.fn<ProductRepository['create']>();
 const list = vi.fn<ProductRepository['list']>();
 const find = vi.fn<ProductRepository['find']>();
 const update = vi.fn<ProductRepository['update']>();
+const setQuantity = vi.fn<ProductRepository['setQuantity']>();
 const findSeller = vi.fn<Sellers['find']>();
-const products = new ManageProducts({ create, list, find, update }, { find: findSeller });
+const products = new ManageProducts(
+  { create, list, find, update, setQuantity },
+  { find: findSeller },
+);
 const { signal } = new AbortController();
 const missing = { kind: 'not_found', code: 'product_not_found' };
 const noShop = { kind: 'conflict', code: 'shop_not_approved' };
@@ -29,6 +34,7 @@ beforeEach(() => {
   list.mockReset().mockResolvedValue([]);
   find.mockReset().mockResolvedValue(product);
   update.mockReset().mockResolvedValue(product);
+  setQuantity.mockReset().mockResolvedValue(product);
   findSeller.mockReset().mockResolvedValue({ shopId: SHOP, approved: true });
 });
 
@@ -118,6 +124,43 @@ it('publishes, and refuses an unknown status', async () => {
   expect(update).toHaveBeenCalledExactlyOnceWith(SHOP, ID, { status: 'published' }, signal);
   await expect(products.setStatus(USER, ID, 'sold', signal)).rejects.toMatchObject({
     fields: { status: expect.any(String) },
+  });
+});
+
+describe('stock', () => {
+  const set = (quantity?: number, expected?: number, id = ID) =>
+    products.setQuantity(USER, id, { quantity, expected }, signal);
+
+  it('is set for the own product, also in a suspended shop', async () => {
+    findSeller.mockResolvedValue({ shopId: SHOP, approved: false });
+    await expect(set(0, 1_000_000, ID.toUpperCase())).resolves.toBe(product);
+    const change = { quantity: 0, expected: 1_000_000 };
+    expect(setQuantity).toHaveBeenCalledExactlyOnceWith(SHOP, ID, change, signal);
+  });
+
+  it.each([
+    [undefined, 5, 'quantity'],
+    [-1, 5, 'quantity'],
+    [1_000_001, 5, 'quantity'],
+    [1.5, 5, 'quantity'],
+    [5, undefined, 'expected_quantity'],
+    [5, -1, 'expected_quantity'],
+  ])('refuses the quantity %s when %s is expected', async (quantity, expected, field) => {
+    await expect(set(quantity, expected)).rejects.toMatchObject({
+      code: 'validation_failed',
+      fields: { [field]: expect.any(String) },
+    });
+    expect(setQuantity).not.toHaveBeenCalled();
+  });
+
+  it('explains conflicts and missing products', async () => {
+    for (const code of ['stock_changed', 'stock_reserved'] as const) {
+      setQuantity.mockResolvedValue(code);
+      await expect(set(5, 10)).rejects.toMatchObject({ kind: 'conflict', code });
+    }
+    setQuantity.mockResolvedValue(undefined);
+    await expect(set(5, 10)).rejects.toMatchObject(missing);
+    await expect(set(5, 10, 'x')).rejects.toMatchObject(missing);
   });
 });
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.12.0
+  version: 0.13.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1191,6 +1191,52 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/products/{id}/stock:
+    put:
+      operationId: setProductStock
+      summary: Set how many of a product the seller has
+      description: >-
+        Changes the quantity only if it still is expected_quantity, the value the
+        seller last saw. A repeated request succeeds. The quantity includes what is
+        reserved for orders and cannot go below it. Also works while the shop is
+        suspended. Requests that a browser sends for another origin are refused.
+        Sixty changes/minute/peer IP. Maximum body 1024 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [quantity, expected_quantity]
+              properties:
+                quantity: {type: integer, minimum: 0, maximum: 1000000}
+                expected_quantity: {type: integer, minimum: 0, maximum: 1000000}
+      responses:
+        '200':
+          description: The changed product
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Product'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/ProductNotFound'}
+        '409': {$ref: '#/components/responses/StockConflict'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -1270,26 +1316,36 @@ components:
         owner_id: {type: string, format: uuid}
         version: {type: string, description: Changes with every edit by the owner; send it back with the review}
         submitted_at: {type: string, format: date-time, description: When the shop last started waiting for review}
+    Stock:
+      type: object
+      additionalProperties: false
+      required: [quantity, reserved, available]
+      properties:
+        quantity: {type: integer, minimum: 0, maximum: 1000000, description: What the seller has}
+        reserved: {type: integer, minimum: 0, description: What waits in open orders}
+        available: {type: integer, minimum: 0, description: The quantity that can still be sold}
     ProductSummary:
       type: object
       additionalProperties: false
-      required: [id, name, price, status, created_at, updated_at]
+      required: [id, name, price, status, stock, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, minLength: 1, maxLength: 120}
         price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
         status: {type: string, enum: [draft, published]}
+        stock: {$ref: '#/components/schemas/Stock'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
     Product:
       type: object
       additionalProperties: false
-      required: [id, name, description, price, status, created_at, updated_at]
+      required: [id, name, description, price, status, stock, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, minLength: 1, maxLength: 120}
         price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
         status: {type: string, enum: [draft, published]}
+        stock: {$ref: '#/components/schemas/Stock'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         description: {type: string, minLength: 1, maxLength: 5000}
@@ -1539,6 +1595,15 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     SellerShopNotApproved:
       description: 'shop_not_approved: the user has no shop, or it is not approved'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    StockConflict:
+      description: >-
+        stock_changed: the quantity is no longer the expected one, or
+        stock_reserved: the new quantity is lower than what is reserved
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

@@ -7,6 +7,7 @@ import {
   descriptionProblem,
   nameProblem,
   priceProblem,
+  quantityProblem,
   PRODUCT_STATUSES,
   type Product,
   type ProductDetails,
@@ -90,6 +91,37 @@ export class ManageProducts {
     return this.own(userId, productId, signal, (shopId, id) =>
       this.products.update(shopId, id, { status }, signal),
     );
+  }
+
+  /** Works for a suspended shop too, like other edits. */
+  async setQuantity(
+    userId: string,
+    productId: string,
+    input: { quantity?: number; expected?: number },
+    signal: AbortSignal,
+  ): Promise<Product> {
+    const { quantity, expected } = input;
+    const problems = [quantityProblem(quantity), quantityProblem(expected)];
+    if (quantity === undefined || expected === undefined || problems.some(Boolean)) {
+      const fields = {
+        ...(problems[0] && { quantity: problems[0] }),
+        ...(problems[1] && { expected_quantity: problems[1] }),
+      };
+      throw new AppError('validation', 'validation_failed', 'Invalid stock fields', { fields });
+    }
+    return this.own(userId, productId, signal, async (shopId, id) => {
+      const change = { quantity, expected };
+      const outcome = await this.products.setQuantity(shopId, id, change, signal);
+      if (outcome === 'stock_changed') {
+        const message = 'The quantity changed after you read it; read it again';
+        throw new AppError('conflict', 'stock_changed', message);
+      }
+      if (outcome === 'stock_reserved') {
+        const message = 'The quantity cannot be lower than what is reserved for orders';
+        throw new AppError('conflict', 'stock_reserved', message);
+      }
+      return outcome;
+    });
   }
 
   private async approvedShop(userId: string, signal: AbortSignal): Promise<string> {
