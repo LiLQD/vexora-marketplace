@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories.
 
 ## Prerequisites
 
@@ -105,6 +105,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Roadmap](docs/catalog-roadmap.md)
 - [Products](docs/products.md)
 - [Stock](docs/stock.md)
+- [Categories](docs/categories.md)
 
 ## Architecture decisions
 
@@ -126,6 +127,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Public shop and suspension](docs/adr/016-public-shop.md)
 - [Money in TypeScript, and products without variants](docs/adr/017-money-and-products.md)
 - [Stock and reservations](docs/adr/018-stock-reservations.md)
+- [Categories in one level](docs/adr/019-categories.md)
 
 ## Evolution log
 
@@ -146,3 +148,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Vendor public shop: a public page that follows the owner's account at once, and shop suspension. This completes the vendor module for v1.
 - Catalog products: drafts and published products with exact VND prices.
 - Catalog stock: quantities set by sellers, and reservations for orders that cannot oversell.
+- Catalog categories: managed by admins, chosen by sellers, and needed to publish.

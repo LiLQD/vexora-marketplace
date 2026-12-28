@@ -1,13 +1,19 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import {
   driverError,
   translateDatabaseError,
+  violatesConstraint,
 } from '../../../../shared/database/database.errors.js';
 import type { Database, Transaction } from '../../../../shared/database/database.js';
 import type { Position } from '../../../../shared/paging/page.js';
-import type { ProductDetails, ProductRepository, ProductStatus } from '../../domain/product.js';
-import { lockedStock, products, stock } from './schema.js';
+import type {
+  ProductChanges,
+  ProductDetails,
+  ProductRepository,
+  ProductStatus,
+} from '../../domain/product.js';
+import { categories, lockedStock, PRODUCT_CATEGORY_KEY, products, stock } from './schema.js';
 
 const now = sql`statement_timestamp()`;
 const summary = {
@@ -17,6 +23,7 @@ const summary = {
   status: products.status,
   createdAt: products.createdAt,
   updatedAt: products.updatedAt,
+  category: { id: categories.id, name: categories.name, slug: categories.slug },
   stock: { quantity: stock.quantity, reserved: stock.reserved },
 };
 const product = { ...summary, description: products.description };
@@ -29,8 +36,15 @@ const findOwn = async (tx: Transaction, shopId: string, productId: string) => {
     .select(product)
     .from(products)
     .innerJoin(stock, eq(stock.productId, products.id))
+    .leftJoin(categories, eq(categories.id, products.categoryId))
     .where(isOwn(shopId, productId));
   return found;
+};
+
+/** The foreign key decides, so a category that is being deleted cannot be chosen. */
+const refuseCategory = (error: unknown): 'category_not_found' => {
+  if (violatesConstraint(error, PRODUCT_CATEGORY_KEY)) return 'category_not_found';
+  throw error;
 };
 
 export class PostgresProductRepository implements ProductRepository, OnModuleInit {
@@ -46,16 +60,22 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
     }
   }
 
-  async create(shopId: string, details: ProductDetails, signal: AbortSignal) {
+  async create(
+    shopId: string,
+    details: ProductDetails & { categoryId?: string },
+    signal: AbortSignal,
+  ) {
     return this.translated('create product', () =>
-      this.database.transaction(signal, async (tx) => {
-        const [created] = await tx
-          .insert(products)
-          .values({ ...details, shopId, createdAt: now, updatedAt: now })
-          .returning({ id: products.id });
-        await tx.insert(stock).values({ productId: created!.id });
-        return (await findOwn(tx, shopId, created!.id))!;
-      }),
+      this.database
+        .transaction(signal, async (tx) => {
+          const [created] = await tx
+            .insert(products)
+            .values({ ...details, shopId, createdAt: now, updatedAt: now })
+            .returning({ id: products.id });
+          await tx.insert(stock).values({ productId: created!.id });
+          return (await findOwn(tx, shopId, created!.id))!;
+        })
+        .catch(refuseCategory),
     );
   }
 
@@ -69,6 +89,7 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
           .select(summary)
           .from(products)
           .innerJoin(stock, eq(stock.productId, products.id))
+          .leftJoin(categories, eq(categories.id, products.categoryId))
           .where(and(eq(products.shopId, shopId), isBehind))
           .orderBy(desc(products.createdAt), desc(products.id))
           .limit(limit),
@@ -85,17 +106,23 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
   async update(
     shopId: string,
     productId: string,
-    changes: Partial<ProductDetails & { status: ProductStatus }>,
+    changes: ProductChanges & { status?: ProductStatus },
     signal: AbortSignal,
   ) {
     return this.translated('update product', () =>
-      this.database.transaction(signal, async (tx) => {
-        await tx
-          .update(products)
-          .set({ ...changes, updatedAt: now })
-          .where(isOwn(shopId, productId));
-        return findOwn(tx, shopId, productId);
-      }),
+      this.database
+        .transaction(signal, async (tx) => {
+          const needsCategory = changes.status === 'published' && !changes.categoryId;
+          const isReady = needsCategory ? isNotNull(products.categoryId) : undefined;
+          const updated = await tx
+            .update(products)
+            .set({ ...changes, updatedAt: now })
+            .where(and(isOwn(shopId, productId), isReady))
+            .returning({ id: products.id });
+          const found = await findOwn(tx, shopId, productId);
+          return found && updated.length === 0 ? 'category_required' : found;
+        })
+        .catch(refuseCategory),
     );
   }
 

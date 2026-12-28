@@ -1,22 +1,36 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { Database } from '../../shared/database/database.js';
 import { SellerShops } from '../vendor/index.js';
+import { ManageCategories } from './application/manage-categories.js';
 import { ManageProducts } from './application/manage-products.js';
 import { StockReservations } from './application/stock-reservations.js';
+import { CategoryAdminController } from './delivery/http/category-admin.controller.js';
+import { CategoryController } from './delivery/http/category.controller.js';
 import { ProductController } from './delivery/http/product.controller.js';
+import { PostgresCategoryRepository } from './infrastructure/postgres/postgres-category.repository.js';
 import { PostgresReservationRepository } from './infrastructure/postgres/postgres-reservation.repository.js';
 import { PostgresProductRepository } from './infrastructure/postgres/postgres-product.repository.js';
 
 @Module({})
 export class CatalogModule {
-  /** Needs the application's own IamModule, for SessionGuard, and VendorModule, for SellerShops. */
+  /** Needs the application's own IamModule, for its guards, and VendorModule, for SellerShops. */
   static forRoot(iam: DynamicModule, vendor: DynamicModule): DynamicModule {
     return {
       module: CatalogModule,
       imports: [iam, vendor],
-      controllers: [ProductController],
+      controllers: [CategoryAdminController, CategoryController, ProductController],
       exports: [StockReservations],
       providers: [
+        {
+          provide: PostgresCategoryRepository,
+          useFactory: (database: Database) => new PostgresCategoryRepository(database),
+          inject: [Database],
+        },
+        {
+          provide: ManageCategories,
+          useFactory: (categories: PostgresCategoryRepository) => new ManageCategories(categories),
+          inject: [PostgresCategoryRepository],
+        },
         {
           provide: PostgresReservationRepository,
           useFactory: (database: Database) => new PostgresReservationRepository(database),

@@ -10,6 +10,12 @@ export function driverError(error: unknown): unknown {
   return error instanceof DrizzleQueryError ? error.cause : error;
 }
 
+/** Whether a named constraint or unique index refused the change. */
+export function violatesConstraint(error: unknown, constraint: string): boolean {
+  const cause = driverError(error);
+  return cause instanceof DatabaseError && cause.constraint === constraint;
+}
+
 // Failures raised by pg itself; they have no SQLSTATE or system error code.
 const DRIVER_OUTAGE =
   /^(timeout exceeded when trying to connect|Connection terminated|Query read timeout|Client has encountered a connection error|Client was closed)/;

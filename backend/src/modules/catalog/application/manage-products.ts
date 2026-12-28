@@ -10,6 +10,7 @@ import {
   quantityProblem,
   PRODUCT_STATUSES,
   type Product,
+  type ProductChanges,
   type ProductDetails,
   type ProductRepository,
   type ProductSummary,
@@ -18,7 +19,7 @@ import {
 
 const PAGE_SIZE = 20;
 
-type Input = { name?: string; description?: string; price?: number };
+type Input = { name?: string; description?: string; price?: number; categoryId?: string };
 
 /** What sellers do with the products of their own shop. */
 export class ManageProducts {
@@ -30,9 +31,11 @@ export class ManageProducts {
   /** Creates a draft. */
   async create(userId: string, input: Input, signal: AbortSignal): Promise<Product> {
     const { name = '', description = '', price } = input;
-    const details = checked({ name, description, price });
+    const details = checked({ ...input, name, description, price });
     const shopId = await this.approvedShop(userId, signal);
-    return this.products.create(shopId, details, signal);
+    const outcome = await this.products.create(shopId, details, signal);
+    if (outcome === 'category_not_found') throw unknownCategory();
+    return outcome;
   }
 
   /** Someone without a shop has no products. */
@@ -66,16 +69,16 @@ export class ManageProducts {
     signal: AbortSignal,
   ): Promise<Product> {
     if (Object.keys(input).length === 0) {
-      const message = 'Give a name, description, or price to change';
+      const message = 'Give a name, description, price, or category to change';
       throw new AppError('validation', 'validation_failed', message);
     }
     const changes = checked(input);
     return this.own(userId, productId, signal, (shopId, id) =>
-      this.products.update(shopId, id, changes, signal),
+      this.change(shopId, id, changes, signal),
     );
   }
 
-  /** Only publishing needs an approved shop. */
+  /** Only publishing needs an approved shop and a category. */
   async setStatus(
     userId: string,
     productId: string,
@@ -89,7 +92,7 @@ export class ManageProducts {
     }
     if (status === 'published') await this.approvedShop(userId, signal);
     return this.own(userId, productId, signal, (shopId, id) =>
-      this.products.update(shopId, id, { status }, signal),
+      this.change(shopId, id, { status }, signal),
     );
   }
 
@@ -124,6 +127,21 @@ export class ManageProducts {
     });
   }
 
+  private async change(
+    shopId: string,
+    productId: string,
+    changes: Parameters<ProductRepository['update']>[2],
+    signal: AbortSignal,
+  ): Promise<Product | undefined> {
+    const outcome = await this.products.update(shopId, productId, changes, signal);
+    if (outcome === 'category_not_found') throw unknownCategory();
+    if (outcome === 'category_required') {
+      const message = 'Choose a category before you publish the product';
+      throw new AppError('conflict', 'category_required', message);
+    }
+    return outcome;
+  }
+
   private async approvedShop(userId: string, signal: AbortSignal): Promise<string> {
     const seller = await this.sellers.find(userId, signal);
     if (!seller?.approved) {
@@ -147,26 +165,33 @@ export class ManageProducts {
   }
 }
 
+const invalid = (fields: Record<string, string>) =>
+  new AppError('validation', 'validation_failed', 'Invalid product fields', { fields });
+const unknownCategory = () => invalid({ category_id: 'is not a category' });
+
 /** Checks the fields that are present, even when undefined, and returns only those. */
-function checked(input: { name: string; description: string; price?: number }): ProductDetails;
-function checked(input: Input): Partial<ProductDetails>;
-function checked(input: Input): Partial<ProductDetails> {
+function checked(
+  input: Input & { name: string; description: string },
+): ProductDetails & { categoryId?: string };
+function checked(input: Input): ProductChanges;
+function checked(input: Input): ProductChanges {
+  const { categoryId } = input;
   const name = input.name === undefined ? undefined : tidyText(input.name);
   const description = input.description === undefined ? undefined : tidyText(input.description);
   const problems = {
     name: name === undefined ? undefined : nameProblem(name),
     description: description === undefined ? undefined : descriptionProblem(description),
     price: 'price' in input ? priceProblem(input.price) : undefined,
+    category_id: categoryId === undefined || isUuid(categoryId) ? undefined : 'is not a category',
   };
   const fields = Object.fromEntries(
     Object.entries(problems).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
-  if (Object.keys(fields).length > 0) {
-    throw new AppError('validation', 'validation_failed', 'Invalid product fields', { fields });
-  }
+  if (Object.keys(fields).length > 0) throw invalid(fields);
   return {
     ...(name !== undefined && { name }),
     ...(description !== undefined && { description }),
     ...(input.price !== undefined && { price: vnd(input.price) }),
+    ...(categoryId !== undefined && { categoryId }),
   };
 }

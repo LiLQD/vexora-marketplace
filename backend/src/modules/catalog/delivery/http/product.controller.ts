@@ -75,20 +75,23 @@ export class ProductController {
   }
 }
 
-const readDetails = (request: Request) =>
-  readJsonBody(request, {
-    fields: ['name', 'description'],
+const readDetails = async (request: Request) => {
+  const { category_id: categoryId, ...input } = await readJsonBody(request, {
+    fields: ['name', 'description', 'category_id'],
     integers: ['price'],
     limit: 65_536, // Fits the longest texts even when every character is escaped.
     expected:
-      'Expected one JSON object with string name and description fields and a whole number price',
+      'Expected one JSON object with string name, description, and category_id fields and a whole number price',
   });
+  return { ...input, ...(categoryId !== undefined && { categoryId }) };
+};
 
 const presentSummary = ({ stock, ...product }: ProductSummary) => ({
   id: product.id,
   name: product.name,
   price: product.price,
   status: product.status,
+  category: product.category,
   stock: { ...stock, available: stock.quantity - stock.reserved },
   created_at: product.createdAt,
   updated_at: product.updatedAt,

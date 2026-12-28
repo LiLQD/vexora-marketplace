@@ -5,6 +5,17 @@ import { PRODUCT_STATUSES } from '../../domain/product.js';
 // Describes migrations/catalog for typed queries; the SQL files define the schema.
 const catalog = pgSchema('catalog');
 
+export const categories = catalog.table('categories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+});
+
+/** Refuses unknown categories in products, and the deletion of used ones. */
+export const PRODUCT_CATEGORY_KEY = 'catalog_products_category_fkey';
+
 export const products = catalog.table('products', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** A shop in the vendor module, without a foreign key. */
@@ -12,6 +23,7 @@ export const products = catalog.table('products', {
   name: text('name').notNull(),
   description: text('description').notNull(),
   price: vndColumn('price').notNull(),
+  categoryId: uuid('category_id').references(() => categories.id),
   status: text('status', { enum: PRODUCT_STATUSES }).notNull().default('draft'),
   createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),

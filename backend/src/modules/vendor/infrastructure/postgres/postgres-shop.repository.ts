@@ -1,9 +1,9 @@
 import type { OnModuleInit } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
-import { DatabaseError } from 'pg';
 import {
   driverError,
   translateDatabaseError,
+  violatesConstraint,
 } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
 import type { PublicShopRepository } from '../../domain/public-shop.js';
@@ -25,12 +25,7 @@ export const ownShop = {
   updatedAt: shops.updatedAt,
 };
 
-// The unique constraints decide, so simultaneous requests cannot both succeed.
-const violates = (error: unknown, constraint: string): boolean => {
-  const cause = driverError(error);
-  return cause instanceof DatabaseError && cause.constraint === constraint;
-};
-
+/** The unique constraints decide, so simultaneous requests cannot both succeed. */
 export class PostgresShopRepository implements ShopRepository, PublicShopRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
 
@@ -54,8 +49,8 @@ export class PostgresShopRepository implements ShopRepository, PublicShopReposit
       );
       return shop!;
     } catch (error) {
-      if (violates(error, 'vendor_shops_owner_key')) return 'shop_exists';
-      if (violates(error, 'vendor_shops_slug_key')) return 'slug_taken';
+      if (violatesConstraint(error, 'vendor_shops_owner_key')) return 'shop_exists';
+      if (violatesConstraint(error, 'vendor_shops_slug_key')) return 'slug_taken';
       throw translated(error, 'create shop');
     }
   }
@@ -116,7 +111,7 @@ export class PostgresShopRepository implements ShopRepository, PublicShopReposit
         return shop!;
       });
     } catch (error) {
-      if (violates(error, 'vendor_shops_slug_key')) return 'slug_taken';
+      if (violatesConstraint(error, 'vendor_shops_slug_key')) return 'slug_taken';
       throw translated(error, 'update shop');
     }
   }

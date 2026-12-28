@@ -34,6 +34,11 @@ beforeAll(async () => {
   await migrateUp(url);
   app = await newApp(url);
   await app.init();
+  await admin.query(
+    `INSERT INTO catalog.categories (id, name, slug, created_at, updated_at)
+     VALUES ($1, 'Bags', 'bags', now(), now())`,
+    [CATEGORY],
+  );
   products = app.get(PostgresProductRepository, { strict: false });
   reservations = app.get(PostgresReservationRepository, { strict: false });
 }, 90_000);
@@ -45,12 +50,20 @@ afterAll(async () => {
 
 const soon = () => AbortSignal.timeout(10_000);
 const SHOP = randomUUID();
-const DETAILS = { name: 'Túi vải', description: 'Handmade', price: vnd(150_000) };
+const CATEGORY = 'cccccccc-0000-4000-8000-000000000000';
+const DETAILS = {
+  name: 'Túi vải',
+  description: 'Handmade',
+  price: vnd(150_000),
+  categoryId: CATEGORY,
+};
 
 const setQuantity = (id: string, quantity: number, expected: number) =>
   products.setQuantity(SHOP, id, { quantity, expected }, soon());
 async function newProduct(quantity: number, status: 'draft' | 'published' = 'published') {
-  const { id } = await products.create(SHOP, DETAILS, soon());
+  const created = await products.create(SHOP, DETAILS, soon());
+  if (typeof created === 'string') throw new Error(created);
+  const { id } = created;
   await products.update(SHOP, id, { status }, soon());
   expect(await setQuantity(id, quantity, 0)).toMatchObject({ stock: { quantity, reserved: 0 } });
   return id;
