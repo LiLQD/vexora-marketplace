@@ -18,7 +18,13 @@ export type RoleChange = {
 };
 
 export type RoleChangeOutcome =
-  'done' | 'session_ended' | 'not_admin' | 'user_not_found' | 'user_not_verified' | 'last_admin';
+  | 'done'
+  | 'session_ended'
+  | 'not_admin'
+  | 'user_not_found'
+  | 'user_not_verified'
+  | 'user_not_active'
+  | 'last_admin';
 
 /**
  * Changes run one at a time and are recorded in the audit log in the same
@@ -31,5 +37,5 @@ export interface RoleRepository {
   grantFirstAdmin(
     email: string,
     signal: AbortSignal,
-  ): Promise<'done' | 'admin_exists' | 'user_not_found' | 'user_not_verified'>;
+  ): Promise<'done' | 'admin_exists' | 'user_not_found' | 'user_not_verified' | 'user_not_active'>;
 }

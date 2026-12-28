@@ -28,7 +28,7 @@ rm cookies.txt
 
 ## Behavior
 
-- Login returns 201 with the user. An unknown email, a wrong password, and an unverified account all return 401 `invalid_credentials`.
+- Login returns 201 with the user. An unknown email, a wrong password, and an unverified account all return 401 `invalid_credentials`. With the right password, a closed account returns 403 `account_suspended` or `account_deactivated`; see [account lifecycle](account-lifecycle.md).
 - Sessions end after 7 days without use, 30 days after login, or at logout. An ended session returns 401 `unauthenticated`.
 - Logout returns 204 even without a live session. If the database is unreachable it returns 503 and keeps the cookie, so the client can retry.
 - Logging in again from the same browser ends its previous session. Logging in elsewhere does not end other sessions.

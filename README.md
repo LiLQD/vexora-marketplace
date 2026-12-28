@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, and admin roles are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
 
 ## Prerequisites
 
@@ -90,6 +90,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Password change and recovery](docs/passwords.md)
 - [Profile and email changes](docs/profile.md)
 - [Platform roles](docs/roles.md)
+- [Account lifecycle](docs/account-lifecycle.md)
 - [OpenAPI contract](docs/openapi.yaml)
 
 ## Architecture decisions
@@ -106,6 +107,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Email changes](docs/adr/010-email-changes.md)
 - [Session management](docs/adr/011-session-management.md)
 - [Platform roles](docs/adr/012-platform-roles.md)
+- [Account lifecycle](docs/adr/013-account-lifecycle.md)
 
 ## Evolution log
 
@@ -120,3 +122,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - IAM profile: display name, and email changes that prove access to the new mailbox and cannot be raced.
 - IAM session management: list live sessions, end one, or end all others.
 - IAM roles: an admin role with a reusable guard, a first-admin command, an audit log, and a last-admin rule that holds under concurrency.
+- IAM account lifecycle: deactivation, suspension, and restoring, which take effect at once. This completes the eight IAM features.

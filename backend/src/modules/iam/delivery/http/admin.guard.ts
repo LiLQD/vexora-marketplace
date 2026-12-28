@@ -1,5 +1,5 @@
 import { type ExecutionContext, Injectable } from '@nestjs/common';
-import { adminRequired } from '../../application/change-roles.js';
+import { adminRequired } from '../../application/admin-errors.js';
 import { type Authenticated, SessionGuard } from './session.guard.js';
 
 /** Requires a live session of an admin. Roles are read on every request, so changes apply at once. */

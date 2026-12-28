@@ -97,6 +97,7 @@ describe('ChangeRoles', () => {
     ['not_admin', { kind: 'forbidden', code: 'admin_required' }],
     ['user_not_found', { kind: 'not_found', code: 'user_not_found' }],
     ['user_not_verified', { kind: 'conflict', code: 'user_not_verified' }],
+    ['user_not_active', { kind: 'conflict', code: 'user_not_active' }],
     ['last_admin', { kind: 'conflict', code: 'last_admin' }],
   ] as const)('reports %s', async (outcome, error) => {
     change.mockResolvedValue(outcome);
@@ -117,7 +118,7 @@ describe('GrantFirstAdmin', () => {
     expect(grantFirstAdmin).not.toHaveBeenCalled();
   });
 
-  it.each(['admin_exists', 'user_not_found', 'user_not_verified'] as const)(
+  it.each(['admin_exists', 'user_not_found', 'user_not_verified', 'user_not_active'] as const)(
     'reports %s',
     async (code) => {
       grantFirstAdmin.mockResolvedValue(code);

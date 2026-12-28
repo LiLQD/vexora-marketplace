@@ -20,7 +20,8 @@ export class LogIn {
   ) {}
 
   /**
-   * Expects a canonical email. Every refusal looks the same and costs one password check.
+   * Expects a canonical email. Every refusal costs one password check, and looks
+   * the same unless the password is right.
    * Success ends the session of `previousSecret`, whose cookie the new one replaces.
    */
   async execute(
@@ -31,6 +32,13 @@ export class LogIn {
     // Unverified accounts have no hash, so they are checked like unknown ones.
     const matches = await this.passwords.verify(password, found?.passwordHash ?? undefined);
     if (!found?.passwordHash || !matches) throw refused();
+    // Only someone with the password learns this. Creating the session checks it again.
+    if (found.user.status === 'suspended') {
+      throw new AppError('forbidden', 'account_suspended', 'This account is suspended');
+    }
+    if (found.user.status === 'deactivated') {
+      throw new AppError('forbidden', 'account_deactivated', 'This account is deactivated');
+    }
     const { token: secret, digest } = newToken();
     const session = {
       userId: found.user.id,

@@ -165,6 +165,17 @@ describe('SmtpMailer', () => {
     expect(changed.session.message).toContain('Subject: Your Vexora email was changed');
   });
 
+  it.each([
+    ['accountDeactivated', 'Your Vexora account was deactivated'],
+    ['accountSuspended', 'Your Vexora account was suspended'],
+    ['accountRestored', 'Your Vexora account was restored'],
+  ] as const)('sends the notice %s', async (notice, subject) => {
+    const { session, port } = await smtpServer();
+    await sender(port)[notice]('buyer@example.com', never);
+    expect(session.commands).toContain('RCPT TO:<buyer@example.com>');
+    expect(session.message).toContain(`Subject: ${subject}`);
+  });
+
   it('counts a message as sent once accepted, even if QUIT fails', async () => {
     const { port } = await smtpServer({ replies: { QUIT: null } });
     await sender(port).sendVerification('buyer@example.com', TOKEN, never);

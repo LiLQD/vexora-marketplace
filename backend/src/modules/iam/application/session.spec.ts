@@ -89,6 +89,20 @@ describe('LogIn', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each(['suspended', 'deactivated'])(
+    'explains a %s account to its owner only',
+    async (status) => {
+      findByEmail.mockResolvedValue({ user: { ...user, status }, passwordHash: 'encoded-hash' });
+      await expect(execute()).rejects.toMatchObject({
+        kind: 'forbidden',
+        code: `account_${status}`,
+      });
+      verify.mockResolvedValue(false);
+      await expect(execute()).rejects.toMatchObject({ code: 'invalid_credentials' });
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
   it('refuses an account whose status, email, or password changed meanwhile', async () => {
     create.mockResolvedValue(false);
     await expect(execute()).rejects.toMatchObject({ code: 'invalid_credentials' });

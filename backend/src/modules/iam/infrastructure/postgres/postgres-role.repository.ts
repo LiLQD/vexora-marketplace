@@ -28,13 +28,12 @@ export class PostgresRoleRepository implements RoleRepository, OnModuleInit {
   }
 
   async change(change: RoleChange, signal: AbortSignal): Promise<RoleChangeOutcome> {
-    const { actorId, checkedHash, currentSession, targetId, roles, requestId } = change;
+    const { actorId, targetId, roles, requestId } = change;
     return this.translated('change roles', () =>
       this.database.transaction(signal, async (tx) => {
         await takeTurns(tx);
-        const actor = await lockAccount(tx, actorId, currentSession);
-        if (actor?.passwordHash !== checkedHash) return 'session_ended';
-        if (!(await rolesOf(tx, actorId)).includes('admin')) return 'not_admin';
+        const refusal = await lockAdmin(tx, change);
+        if (refusal) return refusal;
 
         const [target] = await tx
           .select({ status: users.status })
@@ -45,7 +44,8 @@ export class PostgresRoleRepository implements RoleRepository, OnModuleInit {
         const before = await rolesOf(tx, targetId);
         const added = roles.filter((role) => !before.includes(role));
         const removed = before.filter((role) => !roles.includes(role));
-        if (added.length > 0 && target.status !== 'active') return 'user_not_verified';
+        const problem = inactiveProblem(target.status);
+        if (added.length > 0 && problem) return problem;
         if (removed.includes('admin') && !(await hasActiveAdmin(tx, targetId))) return 'last_admin';
         if (added.length === 0 && removed.length === 0) return 'done';
 
@@ -77,7 +77,8 @@ export class PostgresRoleRepository implements RoleRepository, OnModuleInit {
           .where(eq(users.email, email))
           .for('update');
         if (!user) return 'user_not_found';
-        if (user.status !== 'active') return 'user_not_verified';
+        const problem = inactiveProblem(user.status);
+        if (problem) return problem;
         await grant(tx, user.id, ['admin']);
         await tx.insert(auditEvents).values({
           occurredAt: now,
@@ -100,14 +101,14 @@ export class PostgresRoleRepository implements RoleRepository, OnModuleInit {
 }
 
 /**
- * Role changes run one at a time until they commit. Rules about all admins, such
+ * Role and status changes run one at a time until they commit. Rules about all admins, such
  * as keeping the last one, cannot be protected by locking single rows.
  */
-async function takeTurns(tx: Transaction): Promise<void> {
+export async function takeTurns(tx: Transaction): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${ROLE_CHANGES})`);
 }
 
-async function rolesOf(tx: Transaction, userId: string): Promise<Role[]> {
+export async function rolesOf(tx: Transaction, userId: string): Promise<Role[]> {
   const rows = await tx
     .select({ role: userRoles.role })
     .from(userRoles)
@@ -115,7 +116,7 @@ async function rolesOf(tx: Transaction, userId: string): Promise<Role[]> {
   return rows.map(({ role }) => role);
 }
 
-async function hasActiveAdmin(tx: Transaction, exceptUserId?: string): Promise<boolean> {
+export async function hasActiveAdmin(tx: Transaction, exceptUserId?: string): Promise<boolean> {
   const found = await tx
     .select({ userId: userRoles.userId })
     .from(userRoles)
@@ -129,6 +130,23 @@ async function hasActiveAdmin(tx: Transaction, exceptUserId?: string): Promise<b
     )
     .limit(1);
   return found.length === 1;
+}
+
+function inactiveProblem(status: string): 'user_not_verified' | 'user_not_active' | undefined {
+  if (status === 'active') return undefined;
+  return status === 'pending_verification' ? 'user_not_verified' : 'user_not_active';
+}
+
+type Actor = Pick<RoleChange, 'actorId' | 'checkedHash' | 'currentSession'>;
+
+/** Locks the account of the admin who asks, and returns why they may not, if so. */
+export async function lockAdmin(
+  tx: Transaction,
+  { actorId, checkedHash, currentSession }: Actor,
+): Promise<'session_ended' | 'not_admin' | undefined> {
+  const actor = await lockAccount(tx, actorId, currentSession);
+  if (actor?.passwordHash !== checkedHash) return 'session_ended';
+  return (await rolesOf(tx, actorId)).includes('admin') ? undefined : 'not_admin';
 }
 
 async function grant(tx: Transaction, userId: string, roles: Role[]): Promise<void> {

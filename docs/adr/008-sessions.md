@@ -1,6 +1,6 @@
 # ADR 008: Opaque sessions in PostgreSQL
 
-Status: Accepted. [ADR 009](009-password-change-and-recovery.md) replaces the codes `login_busy` and, for hashing, `verification_busy` with `password_busy`.
+Status: Accepted. [ADR 009](009-password-change-and-recovery.md) replaces the codes `login_busy` and, for hashing, `verification_busy` with `password_busy`. [ADR 013](013-account-lifecycle.md) adds login answers for closed accounts.
 
 ## Context
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.7.0
+  version: 0.8.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -217,7 +217,7 @@ paths:
                   - {properties: {status: {const: active}}}
         '400': {$ref: '#/components/responses/InvalidJSON'}
         '401': {$ref: '#/components/responses/InvalidCredentials'}
-        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '403': {$ref: '#/components/responses/LoginForbidden'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/MediaType'}
         '422': {$ref: '#/components/responses/Validation'}
@@ -391,6 +391,47 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/iam/me/deactivation:
+    post:
+      operationId: deactivateAccount
+      summary: Close the user's own account
+      description: >-
+        Needs the current password. Ends every session, removes the admin role,
+        and cancels a pending password reset and email change, all in one
+        transaction. The email address stays reserved and no data is deleted.
+        Only an admin can restore the account. The user is then notified by
+        email. Ten attempts/minute/peer IP, and five wrong current passwords per
+        15 minutes per user, shared with other operations. Requests that a
+        browser sends for another origin are refused. Maximum body 8192 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password]
+              properties:
+                current_password: {type: string, format: password, writeOnly: true, example: a sufficiently long passphrase}
+      responses:
+        '204':
+          description: Account deactivated and its cookie cleared
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Set-Cookie:
+              description: Clears __Host-session
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/LastAdmin'}
+        '413': {$ref: '#/components/responses/StatusTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/InvalidPasswordChange'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/iam/me/sessions:
     get:
       operationId: listSessions
@@ -650,6 +691,62 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/iam/admin/users/{id}/status:
+    put:
+      operationId: changeAccountStatus
+      summary: Suspend or restore an account
+      description: >-
+        Admins only, with their current password. Suspending ends every session,
+        removes the admin role, and cancels a pending password reset and email
+        change at once. Restoring also works for an account that its owner
+        deactivated, and does not bring the role back. The reason is kept in the
+        audit log only. The user is then notified by email. Twenty changes/minute/peer
+        IP, and five wrong current passwords per 15 minutes per user, shared with
+        other operations. Requests that a browser sends for another origin are
+        refused. Maximum body 8192 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, reason, current_password]
+              properties:
+                status: {type: string, enum: [active, suspended]}
+                reason: {type: string, minLength: 1, maxLength: 200, example: Reported for fraud}
+                current_password: {type: string, format: password, writeOnly: true, example: a sufficiently long passphrase}
+      responses:
+        '200':
+          description: The status that the account now has
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, status]
+                properties:
+                  id: {type: string, format: uuid}
+                  status: {type: string, enum: [active, suspended]}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '404': {$ref: '#/components/responses/UserNotFound'}
+        '409': {$ref: '#/components/responses/StatusConflict'}
+        '413': {$ref: '#/components/responses/StatusTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/InvalidPasswordChange'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -668,7 +765,7 @@ components:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
         display_name: {type: [string, 'null'], minLength: 1, maxLength: 50, description: Null until the user chooses one}
-        status: {type: string, enum: [pending_verification, active]}
+        status: {type: string, enum: [pending_verification, active, suspended, deactivated]}
         roles: {$ref: '#/components/schemas/Roles'}
         created_at: {type: string, format: date-time, description: UTC timestamp}
     Roles:
@@ -855,7 +952,35 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     RoleConflict:
-      description: 'last_admin: the last admin cannot be removed; or user_not_verified: the user has not verified their email'
+      description: 'last_admin: the last admin cannot be removed; or user_not_verified: the user has not verified their email; or user_not_active: the account is suspended or deactivated'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    LoginForbidden:
+      description: 'account_suspended or account_deactivated: the password is right but the account is closed; or cross_origin_request: sent by a browser for another origin'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    LastAdmin:
+      description: 'last_admin: the last admin cannot be removed'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    StatusConflict:
+      description: 'own_account: admins cannot change their own status; or user_not_verified: the user has not verified their email'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    StatusTooLarge:
+      description: 'body_too_large: exceeds 8192 bytes'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

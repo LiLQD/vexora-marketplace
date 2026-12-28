@@ -1,12 +1,15 @@
 import { isIP } from 'node:net';
 import { createTransport } from 'nodemailer';
 import type { Config } from '../../../../shared/config/config.js';
+import type { AccountStatusNotifier } from '../../domain/account-status.js';
 import type { EmailChangeMessages } from '../../domain/email-change.js';
 import type { PasswordChangeNotifier } from '../../domain/password-change.js';
 
 const TIMEOUT_MS = 2_000;
 
-export class SmtpMailer implements PasswordChangeNotifier, EmailChangeMessages {
+export class SmtpMailer
+  implements PasswordChangeNotifier, EmailChangeMessages, AccountStatusNotifier
+{
   private readonly transport;
 
   constructor(private readonly config: Config['smtp']) {
@@ -107,6 +110,34 @@ export class SmtpMailer implements PasswordChangeNotifier, EmailChangeMessages {
       'If this was not you, contact Vexora support.',
     ];
     await this.send(previousEmail, 'Your Vexora email was changed', lines, signal);
+  }
+
+  async accountDeactivated(email: string, signal: AbortSignal): Promise<void> {
+    const lines = [
+      'Your Vexora account was deactivated, as asked for with your password.',
+      'You can no longer log in, and all sessions were logged out.',
+      '',
+      'To restore the account, or if this was not you, contact Vexora support.',
+    ];
+    await this.send(email, 'Your Vexora account was deactivated', lines, signal);
+  }
+
+  async accountSuspended(email: string, signal: AbortSignal): Promise<void> {
+    const lines = [
+      'Your Vexora account was suspended by an administrator.',
+      'You can no longer log in, and all sessions were logged out.',
+      '',
+      'If you have questions, contact Vexora support.',
+    ];
+    await this.send(email, 'Your Vexora account was suspended', lines, signal);
+  }
+
+  async accountRestored(email: string, signal: AbortSignal): Promise<void> {
+    const lines = [
+      'Your Vexora account was restored by an administrator.',
+      'You can log in again with your password.',
+    ];
+    await this.send(email, 'Your Vexora account was restored', lines, signal);
   }
 
   private async send(email: string, subject: string, lines: string[], signal: AbortSignal) {

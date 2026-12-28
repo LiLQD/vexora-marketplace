@@ -2,11 +2,13 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import type { Config } from '../../shared/config/config.js';
 import { Database } from '../../shared/database/database.js';
 import { AuthenticateSession } from './application/authenticate-session.js';
+import { ChangeAccountStatus } from './application/change-account-status.js';
 import { ChangePassword } from './application/change-password.js';
 import { ChangeRoles } from './application/change-roles.js';
 import { ConfirmEmailChange } from './application/confirm-email-change.js';
 import { ConfirmPasswordReset } from './application/confirm-password-reset.js';
 import { ConfirmVerification } from './application/confirm-verification.js';
+import { DeactivateAccount } from './application/deactivate-account.js';
 import { LogIn } from './application/log-in.js';
 import { LogOut } from './application/log-out.js';
 import { ManageSessions } from './application/manage-sessions.js';
@@ -14,6 +16,7 @@ import { RegisterUser } from './application/register-user.js';
 import { RequestEmailChange } from './application/request-email-change.js';
 import { RequestPasswordReset, RequestVerification } from './application/request-email-token.js';
 import { UpdateProfile } from './application/update-profile.js';
+import { AccountStatusController } from './delivery/http/account-status.controller.js';
 import { EmailChangeController } from './delivery/http/email-change.controller.js';
 import { LoginAttempts } from './delivery/http/login-attempts.js';
 import { PasswordGuesses } from './delivery/http/password-guesses.js';
@@ -26,6 +29,7 @@ import { SessionController } from './delivery/http/session.controller.js';
 import { VerificationController } from './delivery/http/verification.controller.js';
 import { SmtpMailer } from './infrastructure/email/smtp-mailer.js';
 import { Argon2PasswordHasher } from './infrastructure/password/argon2-password-hasher.js';
+import { PostgresAccountStatusRepository } from './infrastructure/postgres/postgres-account-status.repository.js';
 import { PostgresEmailChangeRepository } from './infrastructure/postgres/postgres-email-change.repository.js';
 import {
   PostgresPasswordChangeRepository,
@@ -51,6 +55,7 @@ export class IamModule {
         ProfileController,
         EmailChangeController,
         RoleController,
+        AccountStatusController,
       ],
       // Lets other modules use SessionGuard, AdminGuard, and @CurrentUser().
       exports: [AuthenticateSession],
@@ -91,6 +96,11 @@ export class IamModule {
         {
           provide: PostgresRoleRepository,
           useFactory: (database: Database) => new PostgresRoleRepository(database),
+          inject: [Database],
+        },
+        {
+          provide: PostgresAccountStatusRepository,
+          useFactory: (database: Database) => new PostgresAccountStatusRepository(database),
           inject: [Database],
         },
         { provide: SmtpMailer, useFactory: () => new SmtpMailer(smtp) },
@@ -195,6 +205,36 @@ export class IamModule {
             roles: PostgresRoleRepository,
           ) => new ChangeRoles(users, passwords, roles),
           inject: [PostgresUserRepository, Argon2PasswordHasher, PostgresRoleRepository],
+        },
+        {
+          provide: DeactivateAccount,
+          useFactory: (
+            users: PostgresUserRepository,
+            passwords: Argon2PasswordHasher,
+            accounts: PostgresAccountStatusRepository,
+            mailer: SmtpMailer,
+          ) => new DeactivateAccount(users, passwords, accounts, mailer),
+          inject: [
+            PostgresUserRepository,
+            Argon2PasswordHasher,
+            PostgresAccountStatusRepository,
+            SmtpMailer,
+          ],
+        },
+        {
+          provide: ChangeAccountStatus,
+          useFactory: (
+            users: PostgresUserRepository,
+            passwords: Argon2PasswordHasher,
+            accounts: PostgresAccountStatusRepository,
+            mailer: SmtpMailer,
+          ) => new ChangeAccountStatus(users, passwords, accounts, mailer),
+          inject: [
+            PostgresUserRepository,
+            Argon2PasswordHasher,
+            PostgresAccountStatusRepository,
+            SmtpMailer,
+          ],
         },
         {
           provide: ManageSessions,
