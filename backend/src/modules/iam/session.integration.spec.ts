@@ -75,7 +75,7 @@ const emailOf = async (userId: string) =>
 async function open(userId: string): Promise<TokenDigest> {
   const { digest } = newToken();
   const checkedEmail = await emailOf(userId);
-  const session = { userId, digest, checkedEmail, checkedHash: hash };
+  const session = { userId, digest, checkedEmail, checkedHash: hash, userAgent: null };
   expect(await sessions.create(session, soon())).toBe(true);
   return digest;
 }
@@ -161,6 +161,7 @@ describe('sessions with PostgreSQL', () => {
           digest: newToken().digest,
           checkedEmail: 'second@example.com',
           checkedHash: hash,
+          userAgent: null,
           replaced,
         },
         soon(),
@@ -191,7 +192,7 @@ describe('sessions with PostgreSQL', () => {
       "INSERT INTO iam.users (email) VALUES ('pending@example.com') RETURNING id",
     );
     const checkedEmail = 'demoted@example.com';
-    const attempt = { digest: newToken().digest, checkedEmail, checkedHash: hash };
+    const attempt = { digest: newToken().digest, checkedEmail, checkedHash: hash, userAgent: null };
     expect(
       await sessions.create(
         { ...attempt, userId: rows[0]!.id, checkedEmail: 'pending@example.com' },
@@ -243,6 +244,7 @@ describe('sessions with PostgreSQL', () => {
         digest: newToken().digest,
         checkedEmail: 'blocked@example.com',
         checkedHash: hash,
+        userAgent: null,
       },
       AbortSignal.timeout(200),
     );

@@ -50,6 +50,13 @@
       "when": 7,
       "tag": "00007_email_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 8,
+      "tag": "00008_session_user_agent",
+      "breakpoints": true
     }
   ]
 }

@@ -19,6 +19,8 @@ export type EmailChangeConfirmation = {
   /** The session that confirms, and the one that takes its place. */
   currentSession: TokenDigest;
   newSession: TokenDigest;
+  /** What the client of the new session calls itself, or null. */
+  userAgent: string | null;
 };
 
 /** An aborted signal must leave no later effect. */

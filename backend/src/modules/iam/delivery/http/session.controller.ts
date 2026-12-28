@@ -9,6 +9,7 @@ import { normalizeEmail, type User } from '../../domain/user.js';
 import { LoginAttempts } from './login-attempts.js';
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from './session-cookie.js';
 import { CurrentUser, SessionGuard } from './session.guard.js';
+import { readUserAgent } from './user-agent.js';
 import { presentUser } from './user.presenter.js';
 
 const TIME_LIMIT_MS = 2_000;
@@ -44,15 +45,18 @@ export class SessionController {
     this.attempts.countGuess(ip, email);
 
     const signal = AbortSignal.timeout(TIME_LIMIT_MS);
-    const previous = readSessionCookie(request);
-    const { user, secret } = await this.logIn
-      .execute(email, password, signal, previous)
-      .catch((error: unknown) => {
-        // Counted up front to bound parallel guesses, but only a refusal is a guess.
-        const refused = error instanceof AppError && error.kind === 'unauthenticated';
-        if (!refused) this.attempts.undoGuess(ip, email);
-        throw error;
-      });
+    const attempt = {
+      email,
+      password,
+      userAgent: readUserAgent(request),
+      previousSecret: readSessionCookie(request),
+    };
+    const { user, secret } = await this.logIn.execute(attempt, signal).catch((error: unknown) => {
+      // Counted up front to bound parallel guesses, but only a refusal is a guess.
+      const refused = error instanceof AppError && error.kind === 'unauthenticated';
+      if (!refused) this.attempts.undoGuess(ip, email);
+      throw error;
+    });
     this.attempts.forgetGuesses(ip, email);
     setSessionCookie(response, secret);
     return presentUser(user);

@@ -7,6 +7,8 @@ export type NewSession = {
   /** The stored email and hash that the login was checked against. */
   checkedEmail: string;
   checkedHash: string;
+  /** What the client calls itself, or null. */
+  userAgent: string | null;
   replaced?: TokenDigest | undefined;
 };
 

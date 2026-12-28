@@ -12,6 +12,7 @@ import { LoginAttempts } from './login-attempts.js';
 import { PasswordGuesses } from './password-guesses.js';
 import { readSessionCookie, setSessionCookie } from './session-cookie.js';
 import { CurrentUser, SessionGuard } from './session.guard.js';
+import { readUserAgent } from './user-agent.js';
 
 const TIME_LIMIT_MS = 2_000;
 const THROTTLED = 'Too many password attempts; retry later';
@@ -83,6 +84,7 @@ export class PasswordController {
     const change = {
       user,
       sessionSecret: readSessionCookie(request),
+      userAgent: readUserAgent(request),
       currentPassword: input.current_password ?? '',
       newPassword: input.new_password ?? '',
     };

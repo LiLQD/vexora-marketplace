@@ -55,7 +55,10 @@ async function logIn(userId: string, checkedHash = 'old'): Promise<TokenDigest |
   const { digest } = newToken();
   const checkedEmail = (await admin.query('SELECT email FROM iam.users WHERE id = $1', [userId]))
     .rows[0].email as string;
-  return (await sessions.create({ userId, digest, checkedEmail, checkedHash }, soon()))
+  return (await sessions.create(
+    { userId, digest, checkedEmail, checkedHash, userAgent: null },
+    soon(),
+  ))
     ? digest
     : undefined;
 }
@@ -66,7 +69,14 @@ async function reserve(email: string): Promise<TokenDigest | undefined> {
 const confirm = (digest: TokenDigest, hash = 'reset') => resets.confirm(digest, hash, soon());
 const change = (userId: string, currentSession: TokenDigest, newHash = 'changed') => {
   const newSession = newToken().digest;
-  const input = { userId, checkedHash: 'old', newHash, currentSession, newSession };
+  const input = {
+    userId,
+    checkedHash: 'old',
+    newHash,
+    currentSession,
+    newSession,
+    userAgent: 'Browser',
+  };
   return changes.change(input, soon()).then((changed) => (changed ? newSession : undefined));
 };
 const isLive = async (digest: TokenDigest) =>
@@ -194,7 +204,7 @@ describe('password change with PostgreSQL', () => {
     await blocker.query('SELECT 1 FROM iam.users WHERE id = $1 FOR UPDATE', [userId]);
     const input = { userId, checkedHash: 'old', newHash: 'late', currentSession };
     const attempt = changes.change(
-      { ...input, newSession: newToken().digest },
+      { ...input, newSession: newToken().digest, userAgent: null },
       AbortSignal.timeout(200),
     );
     await expect(attempt).rejects.toMatchObject({ code: 'database_unavailable' });

@@ -44,6 +44,7 @@ export const sessions = iam.table('sessions', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   secretHash: bytea('secret_hash').notNull().unique(),
+  userAgent: text('user_agent'),
   createdAt: instant('created_at').notNull(),
   lastUsedAt: instant('last_used_at').notNull(),
   /** The absolute limit; the idle limit is counted from lastUsedAt. */

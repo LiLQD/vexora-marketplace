@@ -54,14 +54,14 @@ export class PostgresPasswordChangeRepository implements PasswordChangeRepositor
   constructor(private readonly database: Database) {}
 
   async change(change: PasswordChange, signal: AbortSignal): Promise<boolean> {
-    const { userId, checkedHash, newHash, currentSession, newSession } = change;
+    const { userId, checkedHash, newHash, currentSession, newSession, userAgent } = change;
     try {
       return await this.database.transaction(signal, async (tx) => {
         const account = await lockAccount(tx, userId, currentSession);
         if (account?.passwordHash !== checkedHash) return false;
         await replacePassword(tx, userId, newHash);
         await tx.delete(passwordResets).where(eq(passwordResets.userId, userId));
-        await insertSession(tx, userId, newSession);
+        await insertSession(tx, userId, newSession, userAgent);
         return true;
       });
     } catch (error) {

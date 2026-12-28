@@ -26,10 +26,12 @@ export async function insertSession(
   tx: Transaction,
   userId: string,
   digest: TokenDigest,
+  userAgent: string | null,
 ): Promise<void> {
   await tx.insert(sessions).values({
     userId,
     secretHash: digest,
+    userAgent,
     createdAt: now,
     lastUsedAt: now,
     expiresAt: sql`${now} + interval '30 days'`,
@@ -74,7 +76,7 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
   }
 
   async create(session: NewSession, signal: AbortSignal): Promise<boolean> {
-    const { userId, digest, checkedEmail, checkedHash, replaced } = session;
+    const { userId, digest, checkedEmail, checkedHash, userAgent, replaced } = session;
     return this.translated('create session', () =>
       this.database.transaction(signal, async (tx) => {
         // Locking the user makes logins and account changes take turns.
@@ -94,7 +96,7 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
             ),
           );
         if (replaced) await tx.delete(sessions).where(eq(sessions.secretHash, replaced));
-        await insertSession(tx, userId, digest);
+        await insertSession(tx, userId, digest, userAgent);
         return true;
       }),
     );

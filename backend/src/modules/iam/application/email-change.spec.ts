@@ -134,7 +134,10 @@ describe('RequestEmailChange', () => {
 describe('ConfirmEmailChange', () => {
   const useCase = new ConfirmEmailChange(changes, messages);
   const execute = (token: string) =>
-    useCase.execute({ userId: 'id', sessionSecret: session.token, token }, signal);
+    useCase.execute(
+      { userId: 'id', sessionSecret: session.token, userAgent: 'Browser', token },
+      signal,
+    );
 
   it('replaces the session and tells the previous address', async () => {
     const { token, digest } = newToken();
@@ -142,7 +145,13 @@ describe('ConfirmEmailChange', () => {
     expect(changed.email).toBe(NEW_EMAIL);
     expect(notified).toBe(true);
     expect(confirm).toHaveBeenCalledExactlyOnceWith(
-      { userId: 'id', digest, currentSession: session.digest, newSession: tokenDigest(secret) },
+      {
+        userId: 'id',
+        digest,
+        currentSession: session.digest,
+        newSession: tokenDigest(secret),
+        userAgent: 'Browser',
+      },
       signal,
     );
     expect(emailChanged).toHaveBeenCalledExactlyOnceWith(user.email, expect.any(AbortSignal));
