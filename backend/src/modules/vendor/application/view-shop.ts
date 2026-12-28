@@ -1,22 +1,14 @@
-import type { PublicShop, PublicShopRepository } from '../domain/public-shop.js';
-import { isSlug } from '../domain/shop.js';
-import type { ShopOwners } from '../domain/shop-review.js';
+import type { PublicShop } from '../domain/public-shop.js';
 import { shopNotFound } from './admin-shop.js';
+import type { OpenShops } from './open-shops.js';
 
 export class ViewShop {
-  constructor(
-    private readonly shops: PublicShopRepository,
-    private readonly owners: ShopOwners,
-  ) {}
+  constructor(private readonly shops: OpenShops) {}
 
   /** Every shop that is not public looks like one that does not exist. */
   async execute(slug: string, signal: AbortSignal): Promise<PublicShop> {
-    if (!isSlug(slug)) throw shopNotFound();
-    const found = await this.shops.findApproved(slug, signal);
-    if (!found) throw shopNotFound();
-    // Asked every time, so closing an account hides its shop at once.
-    const owner = await this.owners.find(found.ownerId, signal);
-    if (!owner?.active) throw shopNotFound();
-    return found.shop;
+    const shop = await this.shops.findBySlug(slug, signal);
+    if (!shop) throw shopNotFound();
+    return shop;
   }
 }

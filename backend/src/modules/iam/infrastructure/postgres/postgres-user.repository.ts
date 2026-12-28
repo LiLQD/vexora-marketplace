@@ -1,5 +1,5 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import {
   driverError,
@@ -9,7 +9,7 @@ import type { Database } from '../../../../shared/database/database.js';
 import { AppError } from '../../../../shared/errors/app-error.js';
 import type { ProfileRepository } from '../../domain/display-name.js';
 import type { Role } from '../../domain/role.js';
-import type { Account, User, UserRepository } from '../../domain/user.js';
+import type { Account, ActiveUserRepository, User, UserRepository } from '../../domain/user.js';
 import { userRoles, users } from './schema.js';
 
 const UNAVAILABLE = 'Accounts are temporarily unavailable';
@@ -34,7 +34,9 @@ export function isEmailTaken(error: unknown): boolean {
   return cause instanceof DatabaseError && cause.constraint === 'iam_users_email_key';
 }
 
-export class PostgresUserRepository implements UserRepository, ProfileRepository, OnModuleInit {
+export class PostgresUserRepository
+  implements UserRepository, ActiveUserRepository, ProfileRepository, OnModuleInit
+{
   constructor(private readonly database: Database) {}
 
   /** Stops startup when migrations have not been applied. */
@@ -67,6 +69,20 @@ export class PostgresUserRepository implements UserRepository, ProfileRepository
 
   async findById(id: string, signal: AbortSignal): Promise<Account | undefined> {
     return this.find(eq(users.id, id), signal);
+  }
+
+  async findActive(ids: readonly string[], signal: AbortSignal): Promise<string[]> {
+    try {
+      const found = await this.database.transaction(signal, (tx) =>
+        tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(inArray(users.id, [...ids]), eq(users.status, 'active'))),
+      );
+      return found.map(({ id }) => id);
+    } catch (error) {
+      throw translateDatabaseError(error, 'find active IAM users', UNAVAILABLE);
+    }
   }
 
   async setDisplayName(

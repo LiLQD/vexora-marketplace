@@ -1,12 +1,12 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import {
   driverError,
   translateDatabaseError,
   violatesConstraint,
 } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
-import type { PublicShopRepository } from '../../domain/public-shop.js';
+import type { ApprovedShop, PublicShopRepository } from '../../domain/public-shop.js';
 import { changesFixedIdentity, type ShopDetails, type ShopRepository } from '../../domain/shop.js';
 import { shops } from './schema.js';
 
@@ -67,19 +67,12 @@ export class PostgresShopRepository implements ShopRepository, PublicShopReposit
   }
 
   async findApproved(slug: string, signal: AbortSignal) {
-    try {
-      const [found] = await this.database.transaction(signal, (tx) =>
-        tx
-          .select({ ...ownShop, ownerId: shops.ownerId })
-          .from(shops)
-          .where(and(eq(shops.slug, slug), eq(shops.status, 'approved'))),
-      );
-      if (!found) return undefined;
-      const { ownerId, name, description, approvedAt } = found;
-      return { ownerId, shop: { name, slug, description, approvedAt: approvedAt! } };
-    } catch (error) {
-      throw translated(error, 'find public shop');
-    }
+    const [found] = await this.approved(eq(shops.slug, slug), signal);
+    return found;
+  }
+
+  async findManyApproved(shopIds: readonly string[], signal: AbortSignal) {
+    return this.approved(inArray(shops.id, [...shopIds]), signal);
   }
 
   async update(ownerId: string, changes: Partial<ShopDetails>, signal: AbortSignal) {
@@ -113,6 +106,23 @@ export class PostgresShopRepository implements ShopRepository, PublicShopReposit
     } catch (error) {
       if (violatesConstraint(error, 'vendor_shops_slug_key')) return 'slug_taken';
       throw translated(error, 'update shop');
+    }
+  }
+
+  private async approved(condition: SQL, signal: AbortSignal): Promise<ApprovedShop[]> {
+    try {
+      const found = await this.database.transaction(signal, (tx) =>
+        tx
+          .select({ ...ownShop, ownerId: shops.ownerId })
+          .from(shops)
+          .where(and(condition, eq(shops.status, 'approved'))),
+      );
+      return found.map(({ ownerId, id, name, slug, description, approvedAt }) => ({
+        ownerId,
+        shop: { id, name, slug, description, approvedAt: approvedAt! },
+      }));
+    } catch (error) {
+      throw translated(error, 'find public shops');
     }
   }
 }

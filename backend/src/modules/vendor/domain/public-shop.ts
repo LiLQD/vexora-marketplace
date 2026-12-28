@@ -1,11 +1,15 @@
 import type { ShopDetails } from './shop.js';
 
-export type PublicShop = ShopDetails & { approvedAt: Date };
+export type PublicShop = ShopDetails & { id: string; approvedAt: Date };
+export type ApprovedShop = { ownerId: string; shop: PublicShop };
 
+/** Returns approved shops only. */
 export interface PublicShopRepository {
-  /** Returns approved shops only. */
-  findApproved(
-    slug: string,
-    signal: AbortSignal,
-  ): Promise<{ ownerId: string; shop: PublicShop } | undefined>;
+  findApproved(slug: string, signal: AbortSignal): Promise<ApprovedShop | undefined>;
+  findManyApproved(shopIds: readonly string[], signal: AbortSignal): Promise<ApprovedShop[]>;
+}
+
+/** Implemented by IAM, which owns the accounts. */
+export interface ActiveOwners {
+  among(ownerIds: readonly string[], signal: AbortSignal): Promise<ReadonlySet<string>>;
 }
