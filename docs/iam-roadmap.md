@@ -52,4 +52,5 @@ Resume by checking the actual branch/PR state and this ordered roadmap. Feature 
 ## Approved amendments on 2026-12-28
 
 - Registration accepts an email only. The password is chosen when confirming the email, which prevents account pre-hijacking. See [ADR 007](adr/007-password-at-verification.md). This changes features 1 and 2 before feature 3 starts.
+- Feature 4: a change keeps the user logged in with a new session, a reset does not log in, and both notify the user by email. See [ADR 009](adr/009-password-change-and-recovery.md).
 - Feature 3 sessions expire after 7 days idle and 30 days absolute.

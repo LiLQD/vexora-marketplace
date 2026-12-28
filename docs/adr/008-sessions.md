@@ -1,6 +1,6 @@
 # ADR 008: Opaque sessions in PostgreSQL
 
-Status: Accepted
+Status: Accepted. [ADR 009](009-password-change-and-recovery.md) replaces the codes `login_busy` and, for hashing, `verification_busy` with `password_busy`.
 
 ## Context
 
@@ -26,7 +26,7 @@ A browser frontend must be served from the same origin as the API, for example t
 
 Guessing one account from many addresses is slowed only by the hashing capacity. Limits are per process and reset on restart. Two password checks run at a time, so a flood of logins can make others receive 503 `login_busy`. Email verification shares those two slots, so the same flood can make it return 503 `verification_busy`; a separate budget can be added if that happens in practice. Clients behind one proxy share a limit until a trusted-proxy policy exists.
 
-Expired sessions of users who never return stay in the table, unusable. Changing a password must end that user's sessions; that belongs to feature 4.
+Expired sessions of users who never return stay in the table, unusable. Changing or resetting a password ends that user's sessions ([ADR 009](009-password-change-and-recovery.md)).
 
 ## References
 

@@ -97,7 +97,7 @@ Failed requests still return the generic 202. The warning log includes only a fi
 
 There is no atomic commit across PostgreSQL and SMTP, no durable delivery worker, and no automatic retry. A crash after reservation can lose the email; the caller can retry after the cooldown. An SMTP server may accept a message but lose its acknowledgement; failure handling can invalidate a delivered token. A resend invalidates the older token immediately even if its own delivery fails. Success-bookkeeping failure leaves a sending token confirmable until expiry or replacement. SMTP acceptance does not guarantee arrival in the recipient's inbox. A generic 202 does not promise successful delivery; inspect the local Mailpit inbox and safe operational warning logs.
 
-Whoever can read the mailbox chooses the password, which prevents account pre-hijacking ([ADR 007](adr/007-password-at-verification.md)). Ignore unsolicited verification emails: the account stays without a password. Password recovery is feature 4. No privileged actions or sessions are issued here.
+Whoever can read the mailbox chooses the password, which prevents account pre-hijacking ([ADR 007](adr/007-password-at-verification.md)). Ignore unsolicited verification emails: the account stays without a password. A forgotten password can be [reset](passwords.md). No privileged actions or sessions are issued here.
 
 Mailpit necessarily stores raw tokens inside captured messages. Keep it local, restrict workstation access, and clear test messages when finished. Production delivery remains behind the `EmailTokenSender` interface and requires separate operational validation. Tests never send messages to external recipients.
 
