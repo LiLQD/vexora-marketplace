@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.3.0
+  version: 0.4.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -221,7 +221,7 @@ paths:
         '422': {$ref: '#/components/responses/Validation'}
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
-        '503': {$ref: '#/components/responses/LoginUnavailable'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/iam/sessions/current:
     delete:
       operationId: logOut
@@ -257,6 +257,141 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/iam/me/password:
+    put:
+      operationId: changePassword
+      summary: Change the password and replace every session
+      description: >-
+        Needs the current password. Ends every session of the user, cancels a
+        pending reset, and sets a cookie for one new session, all in one
+        transaction. The user is then notified by email; a failed notification
+        does not undo the change. Ten attempts/minute/peer IP, and five wrong
+        current passwords per 15 minutes per user. Requests that a browser sends
+        for another origin are refused. Maximum body 4096 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password, new_password]
+              properties:
+                current_password: {type: string, format: password, writeOnly: true, example: a sufficiently long passphrase}
+                new_password:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  minLength: 15
+                  maxLength: 128
+                  description: Same rules as at verification; must differ from the current password.
+                  example: another sufficiently long passphrase
+      responses:
+        '204':
+          description: Password changed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Set-Cookie:
+              description: '__Host-session for the new session'
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/InvalidPasswordChange'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/iam/password-resets:
+    post:
+      operationId: requestPasswordReset
+      summary: Request a password reset token by email
+      description: >-
+        Same 202 body and 3–3.25 second response floor for every account state,
+        cooldown, database error, and delivery outcome. Only verified accounts
+        receive an email. Tokens follow the email verification rules: 30 minutes,
+        single use, stored hashed, 60-second cooldown, replaced by a newer one.
+        Per process: 10 requests/minute/IP, 5/hour/normalized email, and 16
+        in-flight requests. Maximum body 1024 bytes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string, example: buyer@example.com}
+      responses:
+        '202':
+          description: Request processed generically; does not guarantee email delivery
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string, const: 'If this account is verified, a password reset email will be sent'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '503': {$ref: '#/components/responses/PasswordResetBusy'}
+  /api/v1/iam/password-resets/confirm:
+    post:
+      operationId: confirmPasswordReset
+      summary: Use a reset token to set a new password and end every session
+      description: >-
+        Does not log in. Only one concurrent confirmation can succeed. Invalid,
+        expired, used, failed, and replaced tokens get the same error. A refused
+        password does not use up the token. The user is then notified by email.
+        Earlier wrong login guesses from this peer IP for this account are
+        forgotten. Twenty attempts/minute/peer IP. Maximum body 4096 bytes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, password]
+              properties:
+                token: {type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{43}$'}
+                password:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  minLength: 15
+                  maxLength: 128
+                  description: Same rules as at verification.
+                  example: another sufficiently long passphrase
+      responses:
+        '200':
+          description: Password reset and every session ended
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string, const: Password reset}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/InvalidReset'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -327,7 +462,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Throttled:
-      description: 'rate_limited: peer IP or email quota reached'
+      description: 'rate_limited: peer IP, email, or user quota reached'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
@@ -342,7 +477,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Unavailable:
-      description: 'database_unavailable, or verification_busy when password hashing is at capacity: retry later'
+      description: 'database_unavailable, or password_busy when password hashing is at capacity: retry later'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
@@ -371,6 +506,28 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+    InvalidPasswordChange:
+      description: 'validation_failed: field errors; or incorrect_password: the current password is wrong'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    InvalidReset:
+      description: 'validation_failed: password refused; or invalid_reset_token: invalid, expired, used, failed, or replaced token'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    PasswordResetBusy:
+      description: 'password_reset_busy: in-flight request capacity reached'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     InvalidCredentials:
       description: 'invalid_credentials: email or password is incorrect, or the account is not verified'
       headers:
@@ -389,14 +546,6 @@ components:
       description: 'cross_origin_request: sent by a browser for another origin'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/Error'}
-    LoginUnavailable:
-      description: 'database_unavailable, or login_busy when password checking is at capacity: retry later'
-      headers:
-        X-Request-ID: {$ref: '#/components/headers/RequestID'}
-        Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}

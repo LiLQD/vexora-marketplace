@@ -17,7 +17,7 @@ export const users = iam.table('users', {
 });
 
 /** One current token per user; a resend replaces the row. */
-export const emailVerifications = iam.table('email_verifications', {
+const emailTokenColumns = () => ({
   userId: uuid('user_id')
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
@@ -27,6 +27,10 @@ export const emailVerifications = iam.table('email_verifications', {
   consumedAt: instant('consumed_at'),
   deliveryState: text('delivery_state', { enum: ['sending', 'sent', 'failed'] }).notNull(),
 });
+
+export const emailVerifications = iam.table('email_verifications', emailTokenColumns());
+export const passwordResets = iam.table('password_resets', emailTokenColumns());
+export type EmailTokenTable = typeof emailVerifications | typeof passwordResets;
 
 export const sessions = iam.table('sessions', {
   id: uuid('id').primaryKey().defaultRandom(),

@@ -46,12 +46,19 @@ export class Client {
     });
   }
 
-  /** Posts JSON to a documented operation and checks the reply against the OpenAPI document. */
-  async post(path: string, body: unknown, options: SendOptions = {}): Promise<Reply> {
+  /** Sends JSON to a documented operation and checks the reply against the OpenAPI document. */
+  post(path: string, body: unknown, options: SendOptions = {}): Promise<Reply> {
+    return this.#sendJson('POST', path, body, options);
+  }
+  put(path: string, body: unknown, options: SendOptions = {}): Promise<Reply> {
+    return this.#sendJson('PUT', path, body, options);
+  }
+
+  async #sendJson(method: string, path: string, body: unknown, options: SendOptions): Promise<Reply> {
     const raw = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     const headers = { 'Content-Type': 'application/json', ...options.headers };
-    const reply = await this.send(path, { ...options, method: 'POST', body: raw, headers });
-    assertDocumented('POST', path, reply);
+    const reply = await this.send(path, { ...options, method, body: raw, headers });
+    assertDocumented(method, path, reply);
     return reply;
   }
 }
@@ -86,9 +93,9 @@ export class Mailbox {
     );
   }
 
-  /** Returns the only token sent to an address. */
-  async token(address: string): Promise<string> {
-    const mails = await this.sentTo(address);
+  /** Returns the only token sent to an address with this subject. */
+  async token(address: string, subject = 'Verify your Vexora email'): Promise<string> {
+    const mails = (await this.sentTo(address)).filter((mail) => mail.subject === subject);
     const tokens = mails.flatMap((mail) => mail.text.split(/\s+/).filter((word) => /^[A-Za-z0-9_-]{43}$/.test(word)));
     if (tokens.length !== 1) throw new Error(`expected one token for ${address}, got ${tokens.length}`);
     return tokens[0]!;

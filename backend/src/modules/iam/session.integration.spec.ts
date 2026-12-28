@@ -69,7 +69,7 @@ async function activeUser(email: string): Promise<string> {
 }
 async function open(userId: string): Promise<TokenDigest> {
   const { digest } = newToken();
-  expect(await sessions.create(userId, digest, soon())).toBe(true);
+  expect(await sessions.create({ userId, digest, checkedHash: hash }, soon())).toBe(true);
   return digest;
 }
 const find = (digest: TokenDigest) => sessions.findUser(digest, soon());
@@ -147,7 +147,12 @@ describe('sessions with PostgreSQL', () => {
       await activeUser('second@example.com'),
     ];
     const [replaced, kept] = [await open(first), await open(first)];
-    expect(await sessions.create(second, newToken().digest, soon(), replaced)).toBe(true);
+    expect(
+      await sessions.create(
+        { userId: second, digest: newToken().digest, checkedHash: hash, replaced },
+        soon(),
+      ),
+    ).toBe(true);
     expect(await find(replaced)).toBeUndefined();
     expect(await find(kept)).toMatchObject({ id: first });
     expect(await count(second)).toBe(1);
@@ -168,12 +173,15 @@ describe('sessions with PostgreSQL', () => {
     expect(await lastUse()).toBeGreaterThan(before);
   });
 
-  it('opens none for an account that is not active, and ends those it had', async () => {
+  it('opens none for an inactive account or an outdated password, and ends those it had', async () => {
     const { rows } = await admin.query<{ id: string }>(
       "INSERT INTO iam.users (email) VALUES ('pending@example.com') RETURNING id",
     );
-    expect(await sessions.create(rows[0]!.id, newToken().digest, soon())).toBe(false);
+    const attempt = { digest: newToken().digest, checkedHash: hash };
+    expect(await sessions.create({ ...attempt, userId: rows[0]!.id }, soon())).toBe(false);
     const userId = await activeUser('demoted@example.com');
+    // The password was changed after this login checked the old one.
+    expect(await sessions.create({ ...attempt, userId, checkedHash: 'old' }, soon())).toBe(false);
     const digest = await open(userId);
     await admin.query(
       "UPDATE iam.users SET status = 'pending_verification', password_hash = NULL WHERE id = $1",
@@ -207,7 +215,10 @@ describe('sessions with PostgreSQL', () => {
     await blocker.connect();
     await blocker.query('BEGIN');
     await blocker.query('SELECT 1 FROM iam.users WHERE id = $1 FOR UPDATE', [userId]);
-    const attempt = sessions.create(userId, newToken().digest, AbortSignal.timeout(200));
+    const attempt = sessions.create(
+      { userId, digest: newToken().digest, checkedHash: hash },
+      AbortSignal.timeout(200),
+    );
     await expect(attempt).rejects.toMatchObject({ code: 'database_unavailable' });
     await blocker.query('ROLLBACK');
     await blocker.end();

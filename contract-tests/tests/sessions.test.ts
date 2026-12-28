@@ -4,8 +4,8 @@ import { newIp, type Reply, type SendOptions } from '../support/client.ts';
 import { assertDocumented } from '../support/openapi.ts';
 import { describeRequestRules } from '../support/request-rules.ts';
 import {
-  CONFIRM, LOGIN, LOGOUT, ME, PASSWORD, UUID_V4, api, assertCleanLogs, assertError, countBy, register, rememberSecret,
-  requestToken, stack, useStack,
+  LOGIN, LOGOUT, ME, PASSWORD, UUID_V4, activate, api, assertCleanLogs, assertError, countBy, register, sessionCookie,
+  stack, useStack,
 } from '../support/suite.ts';
 
 useStack();
@@ -22,22 +22,9 @@ async function call(method: string, path: string, headers: Record<string, string
   return reply;
 }
 
-/** Returns the Cookie header a browser would send back. */
-function sessionCookie(reply: Reply): string {
-  assert.equal(reply.status, 201, reply.text);
-  const [cookie, ...attributes] = reply.headers['set-cookie']![0]!.split('; ');
-  assert.match(cookie!, /^__Host-session=[A-Za-z0-9_-]{43}$/);
-  rememberSecret(cookie!.split('=')[1]!);
-  const kept = attributes.filter((attribute) => !attribute.startsWith('Expires='));
-  assert.deepEqual(kept.sort(), ['HttpOnly', 'Max-Age=2592000', 'Path=/', 'SameSite=Lax', 'Secure']);
-  return cookie!;
-}
-
 describe('sessions', () => {
   before(async () => {
-    await register(email);
-    const reply = await api.post(CONFIRM, { token: await requestToken(email), password: PASSWORD });
-    assert.equal(reply.status, 200, reply.text);
+    await activate(email);
   });
 
   test('logs in, identifies the user, and logs out', async () => {
@@ -148,7 +135,7 @@ describe('sessions', () => {
     assert.ok(countBy(replies, 201) >= 1);
     for (const reply of replies) {
       if (reply.status === 201) sessionCookie(reply);
-      else assertError(reply, 503, 'login_busy');
+      else assertError(reply, 503, 'password_busy');
     }
   });
 

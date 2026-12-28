@@ -81,7 +81,7 @@ The account is `active`, with a verification timestamp. This persists across API
 - Keep one current token row per user. Reserve while holding the user row lock, commit, then send SMTP. A successful resend reservation immediately supersedes the previous token. Concurrent requests serialize; only one can reserve within the 60-second cooldown.
 - Known pending accounts, unknown accounts, active accounts, and cooldown-suppressed requests receive the same 202 body. Request syntax errors still return 400/413/415/422; rate limits return 429; global request capacity returns 503.
 - Confirm by finding the owner, locking that user, then re-checking the current token hash, expiry, state, and consumption before consuming it, storing the password hash, and activating the user in the same PostgreSQL transaction. Concurrent confirmations have exactly one winner.
-- Check the password rules and whether the token is usable before hashing, and hash before the transaction. Made-up tokens never trigger hashing. When two hashes are already running, confirmation returns 503 `verification_busy` and the token stays usable.
+- Check the password rules and whether the token is usable before hashing, and hash before the transaction. Made-up tokens never trigger hashing. When two hashes are already running, confirmation returns 503 `password_busy` and the token stays usable.
 - Sending and sent tokens can confirm. If a recipient acts before success bookkeeping completes, proof of token possession still works. Failed tokens cannot confirm. Late delivery bookkeeping affects only the matching current unconsumed token and cannot undo activation or invalidate a newer token.
 - SMTP never runs inside a transaction. Failed SMTP delivery marks its attempt failed and clears the cooldown for an immediate retry. Failure attempts still count toward IP/email abuse limits. If cleanup cannot reach PostgreSQL, retry becomes possible after the original 60-second reservation cooldown.
 
@@ -97,9 +97,9 @@ Failed requests still return the generic 202. The warning log includes only a fi
 
 There is no atomic commit across PostgreSQL and SMTP, no durable delivery worker, and no automatic retry. A crash after reservation can lose the email; the caller can retry after the cooldown. An SMTP server may accept a message but lose its acknowledgement; failure handling can invalidate a delivered token. A resend invalidates the older token immediately even if its own delivery fails. Success-bookkeeping failure leaves a sending token confirmable until expiry or replacement. SMTP acceptance does not guarantee arrival in the recipient's inbox. A generic 202 does not promise successful delivery; inspect the local Mailpit inbox and safe operational warning logs.
 
-Whoever can read the mailbox chooses the password, which prevents account pre-hijacking ([ADR 007](adr/007-password-at-verification.md)). Ignore unsolicited verification emails: the account stays without a password. Password recovery is feature 4. No privileged actions or sessions are issued here.
+Whoever can read the mailbox chooses the password, which prevents account pre-hijacking ([ADR 007](adr/007-password-at-verification.md)). Ignore unsolicited verification emails: the account stays without a password. A forgotten password can be [reset](passwords.md). No privileged actions or sessions are issued here.
 
-Mailpit necessarily stores raw tokens inside captured messages. Keep it local, restrict workstation access, and clear test messages when finished. Production delivery remains behind the `VerificationSender` interface and requires separate operational validation. Tests never send messages to external recipients.
+Mailpit necessarily stores raw tokens inside captured messages. Keep it local, restrict workstation access, and clear test messages when finished. Production delivery remains behind the `EmailTokenSender` interface and requires separate operational validation. Tests never send messages to external recipients.
 
 ## Tests and references
 

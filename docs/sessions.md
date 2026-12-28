@@ -29,7 +29,7 @@ rm cookies.txt
 - Sessions end after 7 days without use, 30 days after login, or at logout. An ended session returns 401 `unauthenticated`.
 - Logout returns 204 even without a live session. If the database is unreachable it returns 503 and keeps the cookie, so the client can retry.
 - Logging in again from the same browser ends its previous session. Logging in elsewhere does not end other sessions. Listing and revoking them is feature 6.
-- Limits: 10 login attempts per minute per address, and 5 per 15 minutes for each address and email together. A successful login resets the second limit, and server failures such as 503 do not count toward it. Two password checks run at a time; others get 503 `login_busy`.
+- Limits: 10 login attempts per minute per address, and 5 per 15 minutes for each address and email together. A successful login resets the second limit, and server failures such as 503 do not count toward it. Two password checks run at a time; others get 503 `password_busy`.
 - Requests that a browser sends for another origin return 403 `cross_origin_request`.
 
 ## Protecting a route in another module

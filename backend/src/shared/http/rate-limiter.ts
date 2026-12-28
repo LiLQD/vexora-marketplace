@@ -1,3 +1,5 @@
+import { AppError } from '../errors/app-error.js';
+
 export const MAX_TRACKED_KEYS = 10_000;
 
 /** Allows a number of attempts per key in fixed windows, within this process. */
@@ -31,6 +33,11 @@ export class RateLimiter {
     }
     this.windows.set(key, { start: now, count: 1 });
     return true;
+  }
+
+  /** Counts an attempt, and throws when the key has none left. */
+  enforce(key: string, message: string): void {
+    if (!this.allow(key)) throw new AppError('throttled', 'rate_limited', message);
   }
 
   /** Gives back one attempt that should not have counted. */

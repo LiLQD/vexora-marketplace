@@ -31,7 +31,7 @@ describe('Argon2PasswordHasher', () => {
   it('rejects a third simultaneous hash, then recovers', async () => {
     const hasher = new Argon2PasswordHasher();
     const running = [hasher.hash(PASSWORD), hasher.hash(PASSWORD)];
-    await expect(hasher.hash(PASSWORD)).rejects.toMatchObject({ code: 'verification_busy' });
+    await expect(hasher.hash(PASSWORD)).rejects.toMatchObject({ code: 'password_busy' });
     await Promise.all(running);
     await expect(hasher.hash(PASSWORD)).resolves.toMatch(FORMAT);
   });
@@ -47,7 +47,9 @@ describe('Argon2PasswordHasher', () => {
   it('does the same work without a hash, and refuses', async () => {
     const hasher = new Argon2PasswordHasher();
     const running = [hasher.verify(PASSWORD, undefined), hasher.verify(PASSWORD, undefined)];
-    await expect(hasher.verify(PASSWORD, undefined)).rejects.toMatchObject({ code: 'login_busy' });
+    await expect(hasher.verify(PASSWORD, undefined)).rejects.toMatchObject({
+      code: 'password_busy',
+    });
     expect(await Promise.all(running)).toEqual([false, false]);
   });
 

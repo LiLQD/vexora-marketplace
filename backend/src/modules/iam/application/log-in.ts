@@ -24,10 +24,15 @@ export class LogIn {
     const found = isValidEmail(email) ? await this.users.findByEmail(email, signal) : undefined;
     // Unverified accounts have no hash, so they are checked like unknown ones.
     const matches = await this.passwords.verify(password, found?.passwordHash ?? undefined);
-    if (!found || !matches) throw refused();
+    if (!found?.passwordHash || !matches) throw refused();
     const { token: secret, digest } = newToken();
-    const previous = tokenDigest(previousSecret);
-    if (!(await this.sessions.create(found.user.id, digest, signal, previous))) throw refused();
+    const session = {
+      userId: found.user.id,
+      digest,
+      checkedHash: found.passwordHash,
+      replaced: tokenDigest(previousSecret),
+    };
+    if (!(await this.sessions.create(session, signal))) throw refused();
     return { user: found.user, secret };
   }
 }

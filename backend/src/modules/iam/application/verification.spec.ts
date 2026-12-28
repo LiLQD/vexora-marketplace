@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EmailTokenSender } from '../domain/email-token.js';
 import type { PasswordHasher } from '../domain/password.js';
 import { newToken, tokenDigest } from '../domain/token.js';
-import type { VerificationRepository, VerificationSender } from '../domain/verification.js';
+import type { VerificationRepository } from '../domain/verification.js';
 import { ConfirmVerification } from './confirm-verification.js';
-import { RequestVerification } from './request-verification.js';
+import { RequestVerification } from './request-email-token.js';
 
 const reserve = vi.fn<VerificationRepository['reserve']>();
 const finishDelivery = vi.fn<VerificationRepository['finishDelivery']>();
@@ -11,7 +12,7 @@ const isUsable = vi.fn<VerificationRepository['isUsable']>();
 const confirm = vi.fn<VerificationRepository['confirm']>();
 const hash = vi.fn<PasswordHasher['hash']>();
 const verify = vi.fn<PasswordHasher['verify']>();
-const send = vi.fn<VerificationSender['send']>();
+const send = vi.fn<EmailTokenSender['send']>();
 const verifications = { reserve, finishDelivery, isUsable, confirm };
 const { signal } = new AbortController();
 const secret = new Error('echoed secret-token SMTP-password');
@@ -60,7 +61,7 @@ describe('RequestVerification', () => {
   ])('reports only the stage of a %s failure', async (stage, fail) => {
     fail();
     const error = await execute().catch((thrown: unknown) => thrown);
-    expect(error).toMatchObject({ name: 'VerificationFailure', stage });
+    expect(error).toMatchObject({ name: 'EmailTokenFailure', stage });
     expect((error as Error).cause).toBeUndefined();
     expect((error as Error).message).not.toContain('secret');
   });

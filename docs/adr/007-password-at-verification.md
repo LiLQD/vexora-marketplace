@@ -1,6 +1,6 @@
 # ADR 007: Choose the password when verifying the email
 
-Status: Accepted
+Status: Accepted. [ADR 009](009-password-change-and-recovery.md) renames the hashing error to `password_busy`.
 
 ## Context
 

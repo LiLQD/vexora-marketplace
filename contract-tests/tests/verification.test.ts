@@ -60,7 +60,7 @@ describe('email verification', () => {
     assert.deepEqual(replies.find(({ status }) => status === 200)!.json, { message: 'Email verified' });
     for (const reply of replies.filter(({ status }) => status !== 200)) {
       // Hashing capacity is bounded, so losers may be turned away before the token is used.
-      if (reply.status === 503) assertError(reply, 503, 'verification_busy');
+      if (reply.status === 503) assertError(reply, 503, 'password_busy');
       else assertError(reply, 422, 'invalid_verification_token');
     }
     assertError(await api.post(CONFIRM, { token, password: PASSWORD }), 422, 'invalid_verification_token');

@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AppError } from '../../../../shared/errors/app-error.js';
 
-type Options = { floorMs: number; jitterMs: number; maxActive: number };
+type Options = { floorMs: number; jitterMs: number; maxActive: number; busyCode: string };
 
 /**
  * Makes every admitted request take about the same time, so timing does not
@@ -16,8 +16,8 @@ export class ResponsePadding {
   /** Stops waiting, but not working, when the client disconnects. */
   async run(work: () => Promise<void>, disconnected: AbortSignal): Promise<void> {
     if (this.active >= this.options.maxActive) {
-      const message = 'Verification is busy; retry later';
-      throw new AppError('unavailable', 'verification_busy', message);
+      const message = 'Too many requests are in progress; retry later';
+      throw new AppError('unavailable', this.options.busyCode, message);
     }
     this.active++;
     try {

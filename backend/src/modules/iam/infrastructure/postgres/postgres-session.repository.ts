@@ -4,8 +4,8 @@ import {
   driverError,
   translateDatabaseError,
 } from '../../../../shared/database/database.errors.js';
-import type { Database } from '../../../../shared/database/database.js';
-import type { SessionRepository } from '../../domain/session.js';
+import type { Database, Transaction } from '../../../../shared/database/database.js';
+import type { NewSession, SessionRepository } from '../../domain/session.js';
 import type { TokenDigest } from '../../domain/token.js';
 import type { User } from '../../domain/user.js';
 import { publicUser } from './postgres-user.repository.js';
@@ -14,6 +14,27 @@ import { sessions, users } from './schema.js';
 // Database time only, so every API process agrees.
 const now = sql`statement_timestamp()`;
 const idleLimit = sql`${now} - interval '7 days'`;
+
+export const isLive = (digest: TokenDigest) =>
+  and(
+    eq(sessions.secretHash, digest),
+    gt(sessions.expiresAt, now),
+    gt(sessions.lastUsedAt, idleLimit),
+  );
+
+export async function insertSession(
+  tx: Transaction,
+  userId: string,
+  digest: TokenDigest,
+): Promise<void> {
+  await tx.insert(sessions).values({
+    userId,
+    secretHash: digest,
+    createdAt: now,
+    lastUsedAt: now,
+    expiresAt: sql`${now} + interval '30 days'`,
+  });
+}
 
 export class PostgresSessionRepository implements SessionRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
@@ -28,21 +49,17 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
     }
   }
 
-  async create(
-    userId: string,
-    digest: TokenDigest,
-    signal: AbortSignal,
-    replaced?: TokenDigest,
-  ): Promise<boolean> {
+  async create(session: NewSession, signal: AbortSignal): Promise<boolean> {
+    const { userId, digest, checkedHash, replaced } = session;
     return this.translated('create session', () =>
       this.database.transaction(signal, async (tx) => {
-        // Locking the user makes simultaneous logins take turns cleaning up.
+        // Locking the user makes logins and password changes take turns.
         const [user] = await tx
-          .select({ status: users.status })
+          .select({ status: users.status, passwordHash: users.passwordHash })
           .from(users)
           .where(eq(users.id, userId))
           .for('update');
-        if (user?.status !== 'active') return false;
+        if (user?.status !== 'active' || user.passwordHash !== checkedHash) return false;
         await tx
           .delete(sessions)
           .where(
@@ -52,13 +69,7 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
             ),
           );
         if (replaced) await tx.delete(sessions).where(eq(sessions.secretHash, replaced));
-        await tx.insert(sessions).values({
-          userId,
-          secretHash: digest,
-          createdAt: now,
-          lastUsedAt: now,
-          expiresAt: sql`${now} + interval '30 days'`,
-        });
+        await insertSession(tx, userId, digest);
         return true;
       }),
     );
@@ -74,14 +85,7 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
           })
           .from(sessions)
           .innerJoin(users, eq(users.id, sessions.userId))
-          .where(
-            and(
-              eq(sessions.secretHash, digest),
-              gt(sessions.expiresAt, now),
-              gt(sessions.lastUsedAt, idleLimit),
-              eq(users.status, 'active'),
-            ),
-          );
+          .where(and(isLive(digest), eq(users.status, 'active')));
         // Recorded at most every five minutes, so most requests only read.
         if (found?.stale) {
           await tx.update(sessions).set({ lastUsedAt: now }).where(eq(sessions.secretHash, digest));

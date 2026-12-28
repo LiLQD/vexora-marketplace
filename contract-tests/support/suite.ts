@@ -9,6 +9,9 @@ export const CONFIRM = '/api/v1/iam/email-verifications/confirm';
 export const LOGIN = '/api/v1/iam/sessions';
 export const LOGOUT = '/api/v1/iam/sessions/current';
 export const ME = '/api/v1/iam/me';
+export const CHANGE = '/api/v1/iam/me/password';
+export const RESET = '/api/v1/iam/password-resets';
+export const RESET_CONFIRM = '/api/v1/iam/password-resets/confirm';
 export const PASSWORD = 'a unique long passphrase';
 export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const GENERIC = { message: 'If this account is eligible, a verification email will be sent' };
@@ -48,6 +51,24 @@ export async function requestToken(email: string): Promise<string> {
   const token = await mail.token(email);
   secrets.add(token);
   return token;
+}
+
+/** Registers and verifies an account that has PASSWORD. */
+export async function activate(email: string): Promise<void> {
+  await register(email);
+  const reply = await api.post(CONFIRM, { token: await requestToken(email), password: PASSWORD });
+  assert.equal(reply.status, 200, reply.text);
+}
+
+/** Returns the Cookie header a browser would send back. */
+export function sessionCookie(reply: Reply, status = 201): string {
+  assert.equal(reply.status, status, reply.text);
+  const [cookie, ...attributes] = reply.headers['set-cookie']![0]!.split('; ');
+  assert.match(cookie!, /^__Host-session=[A-Za-z0-9_-]{43}$/);
+  rememberSecret(cookie!.split('=')[1]!);
+  const kept = attributes.filter((attribute) => !attribute.startsWith('Expires='));
+  assert.deepEqual(kept.sort(), ['HttpOnly', 'Max-Age=2592000', 'Path=/', 'SameSite=Lax', 'Secure']);
+  return cookie!;
 }
 
 /** Adds a value that must never appear in the logs. */
