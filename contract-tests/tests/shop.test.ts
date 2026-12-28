@@ -33,7 +33,7 @@ describe('shop application', () => {
     const { id, created_at, updated_at, ...rest } = created.json;
     assert.match(id, UUID_V4);
     assert.equal(updated_at, created_at);
-    assert.deepEqual(rest, { ...DETAILS, status: 'pending', rejection_reason: null });
+    assert.deepEqual(rest, { ...DETAILS, status: 'pending', rejection_reason: null, suspension_reason: null, approved_at: null });
     assert.deepEqual((await find(cookie)).json, created.json);
     assertError(await apply(cookie, { ...DETAILS, slug: 'second-shop' }), 409, 'shop_exists');
 

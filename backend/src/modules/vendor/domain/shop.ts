@@ -1,6 +1,6 @@
 import { plainTextProblem } from '../../../shared/text/plain-text.js';
 
-export const SHOP_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export const SHOP_STATUSES = ['pending', 'approved', 'rejected', 'suspended'] as const;
 export type ShopStatus = (typeof SHOP_STATUSES)[number];
 
 export type ShopDetails = {
@@ -15,6 +15,10 @@ export type Shop = ShopDetails & {
   status: ShopStatus;
   /** Null unless the shop is rejected. */
   rejectionReason: string | null;
+  /** Null unless the shop is suspended. */
+  suspensionReason: string | null;
+  /** Null until the shop is approved. */
+  approvedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -34,6 +38,9 @@ function slugProblem(slug: string): string | undefined {
   if (!SLUG.test(slug)) return 'must contain only lowercase letters, digits, and single hyphens';
   return RESERVED.has(slug) ? 'is reserved' : undefined;
 }
+
+/** Whether a shop could have this slug. */
+export const isSlug = (text: string): boolean => slugProblem(text) === undefined;
 
 /** Removes surrounding whitespace, and uses one kind of line break. */
 export const tidyText = (text: string): string => text.replaceAll('\r\n', '\n').trim();
@@ -69,6 +76,18 @@ export function detailProblems({
   );
 }
 
+/**
+ * An approved shop keeps the name and slug that were reviewed. Otherwise it could
+ * pass the review as one shop and then pretend to be another.
+ */
+export function changesFixedIdentity(
+  shop: Pick<Shop, 'name' | 'slug' | 'status'>,
+  { name = shop.name, slug = shop.slug }: Partial<ShopDetails>,
+): boolean {
+  const isFixed = shop.status === 'approved' || shop.status === 'suspended';
+  return isFixed && (name !== shop.name || slug !== shop.slug);
+}
+
 /** A user owns at most one shop, and no two shops share a slug. An aborted signal must leave no later effect. */
 export interface ShopRepository {
   create(
@@ -78,12 +97,12 @@ export interface ShopRepository {
   ): Promise<Shop | 'shop_exists' | 'slug_taken'>;
   findByOwner(ownerId: string, signal: AbortSignal): Promise<Shop | undefined>;
   /**
-   * Changes only the given details. A rejected shop waits for review again, and
-   * an approved one cannot be changed.
+   * Changes only the given details. A rejected shop waits for review again.
+   * Refuses what changesFixedIdentity() describes.
    */
   update(
     ownerId: string,
     changes: Partial<ShopDetails>,
     signal: AbortSignal,
-  ): Promise<Shop | 'shop_not_found' | 'shop_approved' | 'slug_taken'>;
+  ): Promise<Shop | 'shop_not_found' | 'shop_identity_fixed' | 'slug_taken'>;
 }

@@ -84,7 +84,7 @@ describe('shop review', () => {
     assert.equal(approved.json.status, 'approved');
     assert.ok((await sent(email, APPROVED))[0]!.text.includes('Better shop'));
 
-    assertError(await edit(cookie, 'Too late'), 409, 'shop_approved');
+    assertError(await edit(cookie, 'Too late'), 409, 'shop_identity_fixed');
     assertError(await reject(id, '2'), 409, 'shop_not_pending');
     assert.equal((await own(cookie)).name, 'Better shop');
   });

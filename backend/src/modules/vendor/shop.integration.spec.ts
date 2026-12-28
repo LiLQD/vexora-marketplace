@@ -52,7 +52,7 @@ describe('the vendor schema', () => {
   it('has its own history and no foreign keys to other modules, and is required at startup', async () => {
     await migrateUp(container.getConnectionUri());
     const history = await admin.query('SELECT 1 FROM vendor.drizzle_migrations');
-    expect(history.rowCount).toBe(2);
+    expect(history.rowCount).toBe(3);
     const keys = await admin.query(
       `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'vendor'::regnamespace
        AND (SELECT relnamespace FROM pg_class WHERE oid = confrelid) <> connamespace`,

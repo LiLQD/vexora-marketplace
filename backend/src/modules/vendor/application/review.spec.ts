@@ -19,6 +19,8 @@ const shop: ReviewedShop = {
   description: 'Handmade bags',
   status: 'pending',
   rejectionReason: null,
+  suspensionReason: null,
+  approvedAt: null,
   version: 3,
   submittedAt: new Date('2026-12-28T01:02:03.456Z'),
   createdAt: new Date(),
