@@ -8,6 +8,7 @@ import { ConfirmPasswordReset } from './application/confirm-password-reset.js';
 import { ConfirmVerification } from './application/confirm-verification.js';
 import { LogIn } from './application/log-in.js';
 import { LogOut } from './application/log-out.js';
+import { ManageSessions } from './application/manage-sessions.js';
 import { RegisterUser } from './application/register-user.js';
 import { RequestEmailChange } from './application/request-email-change.js';
 import { RequestPasswordReset, RequestVerification } from './application/request-email-token.js';
@@ -18,6 +19,7 @@ import { PasswordGuesses } from './delivery/http/password-guesses.js';
 import { PasswordController } from './delivery/http/password.controller.js';
 import { ProfileController } from './delivery/http/profile.controller.js';
 import { RegistrationController } from './delivery/http/registration.controller.js';
+import { SessionListController } from './delivery/http/session-list.controller.js';
 import { SessionController } from './delivery/http/session.controller.js';
 import { VerificationController } from './delivery/http/verification.controller.js';
 import { SmtpMailer } from './infrastructure/email/smtp-mailer.js';
@@ -41,6 +43,7 @@ export class IamModule {
         RegistrationController,
         VerificationController,
         SessionController,
+        SessionListController,
         PasswordController,
         ProfileController,
         EmailChangeController,
@@ -173,6 +176,11 @@ export class IamModule {
         {
           provide: LogOut,
           useFactory: (sessions: PostgresSessionRepository) => new LogOut(sessions),
+          inject: [PostgresSessionRepository],
+        },
+        {
+          provide: ManageSessions,
+          useFactory: (sessions: PostgresSessionRepository) => new ManageSessions(sessions),
           inject: [PostgresSessionRepository],
         },
         {

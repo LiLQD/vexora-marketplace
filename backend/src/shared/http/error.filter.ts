@@ -9,6 +9,7 @@ const STATUS: Record<ErrorKind, number> = {
   validation: 422,
   unauthenticated: 401,
   forbidden: 403,
+  not_found: 404,
   conflict: 409,
   too_large: 413,
   media_type: 415,

@@ -1,11 +1,12 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { and, eq, gt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, lte, ne, or, sql } from 'drizzle-orm';
 import {
   driverError,
   translateDatabaseError,
 } from '../../../../shared/database/database.errors.js';
 import type { Database, Transaction } from '../../../../shared/database/database.js';
 import type { NewSession, SessionRepository } from '../../domain/session.js';
+import type { SessionListRepository } from '../../domain/session-list.js';
 import type { TokenDigest } from '../../domain/token.js';
 import type { User } from '../../domain/user.js';
 import { publicUser } from './postgres-user.repository.js';
@@ -15,12 +16,8 @@ import { sessions, users } from './schema.js';
 const now = sql`statement_timestamp()`;
 const idleLimit = sql`${now} - interval '7 days'`;
 
-export const isLive = (digest: TokenDigest) =>
-  and(
-    eq(sessions.secretHash, digest),
-    gt(sessions.expiresAt, now),
-    gt(sessions.lastUsedAt, idleLimit),
-  );
+const live = and(gt(sessions.expiresAt, now), gt(sessions.lastUsedAt, idleLimit));
+const isLive = (digest: TokenDigest) => and(eq(sessions.secretHash, digest), live);
 
 export async function insertSession(
   tx: Transaction,
@@ -54,15 +51,17 @@ export async function lockAccount(
     .for('update');
   if (user?.status !== 'active') return undefined;
   // Locked, so a logout either comes first and is seen here, or finds the session gone.
-  const live = await tx
+  const found = await tx
     .select({ id: sessions.id })
     .from(sessions)
     .where(and(isLive(session), eq(sessions.userId, userId)))
     .for('update');
-  return live.length === 1 ? user : undefined;
+  return found.length === 1 ? user : undefined;
 }
 
-export class PostgresSessionRepository implements SessionRepository, OnModuleInit {
+export class PostgresSessionRepository
+  implements SessionRepository, SessionListRepository, OnModuleInit
+{
   constructor(private readonly database: Database) {}
 
   /** Stops startup when migrations have not been applied. */
@@ -126,6 +125,54 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
     await this.translated('remove session', () =>
       this.database.transaction(signal, async (tx) => {
         await tx.delete(sessions).where(eq(sessions.secretHash, digest));
+      }),
+    );
+  }
+
+  async list(userId: string, current: TokenDigest, signal: AbortSignal) {
+    const isCurrent = sql<boolean>`${eq(sessions.secretHash, current)}`;
+    return this.translated('list sessions', () =>
+      this.database.transaction(signal, (tx) =>
+        tx
+          .select({
+            id: sessions.id,
+            createdAt: sessions.createdAt,
+            lastUsedAt: sessions.lastUsedAt,
+            expiresAt: sessions.expiresAt,
+            userAgent: sessions.userAgent,
+            current: isCurrent,
+          })
+          .from(sessions)
+          .where(and(eq(sessions.userId, userId), live))
+          // The current one first, so the limit never cuts it off.
+          .orderBy(desc(isCurrent), desc(sessions.lastUsedAt), sessions.id)
+          .limit(100),
+      ),
+    );
+  }
+
+  async removeOne(userId: string, current: TokenDigest, id: string, signal: AbortSignal) {
+    return this.translated('remove one session', () =>
+      this.database.transaction(signal, async (tx) => {
+        if (!(await lockAccount(tx, userId, current))) return 'session_ended';
+        const [removed] = await tx
+          .delete(sessions)
+          .where(and(eq(sessions.id, id), eq(sessions.userId, userId), live))
+          .returning({ digest: sessions.secretHash });
+        if (!removed) return 'not_found';
+        return removed.digest.equals(current) ? 'removed_current' : 'removed';
+      }),
+    );
+  }
+
+  async removeOthers(userId: string, current: TokenDigest, signal: AbortSignal): Promise<boolean> {
+    return this.translated('remove other sessions', () =>
+      this.database.transaction(signal, async (tx) => {
+        if (!(await lockAccount(tx, userId, current))) return false;
+        await tx
+          .delete(sessions)
+          .where(and(eq(sessions.userId, userId), ne(sessions.secretHash, current)));
+        return true;
       }),
     );
   }

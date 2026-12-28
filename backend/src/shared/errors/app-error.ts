@@ -3,6 +3,7 @@ export type ErrorKind =
   | 'validation'
   | 'unauthenticated'
   | 'forbidden'
+  | 'not_found'
   | 'conflict'
   | 'too_large'
   | 'media_type'
