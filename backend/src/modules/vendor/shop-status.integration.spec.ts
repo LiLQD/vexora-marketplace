@@ -103,12 +103,16 @@ describe('approved shops with PostgreSQL', () => {
     await review(id, 'approved');
     const { approvedAt } = (await shops.findByOwner(owner, soon()))!;
     expect(approvedAt).toBeInstanceOf(Date);
-    const shop = { ...DETAILS, slug: 'visible', approvedAt };
+    const shop = { ...DETAILS, id, slug: 'visible', approvedAt };
+    const other = await newShop('waiting');
+    const findMany = () => shops.findManyApproved([id, other.id], soon());
+    expect(await findMany()).toEqual([{ ownerId: owner, shop }]);
     expect(await shops.findApproved('visible', soon())).toEqual({ ownerId: owner, shop });
     expect(await isPublic('unknown')).toBe(false);
 
     await change(id);
     expect(await isPublic('visible')).toBe(false);
+    expect(await findMany()).toEqual([]);
     await restore(id, 1);
     // Restoring is not a new approval.
     expect(await shops.findApproved('visible', soon())).toEqual({ ownerId: owner, shop });

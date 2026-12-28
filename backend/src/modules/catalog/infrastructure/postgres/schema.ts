@@ -25,6 +25,8 @@ export const products = catalog.table('products', {
   price: vndColumn('price').notNull(),
   categoryId: uuid('category_id').references(() => categories.id),
   status: text('status', { enum: PRODUCT_STATUSES }).notNull().default('draft'),
+  /** When it was first published. */
+  publishedAt: timestamp('published_at', { withTimezone: true, precision: 3 }),
   createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
 });

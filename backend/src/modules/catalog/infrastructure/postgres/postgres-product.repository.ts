@@ -116,7 +116,13 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
           const isReady = needsCategory ? isNotNull(products.categoryId) : undefined;
           const updated = await tx
             .update(products)
-            .set({ ...changes, updatedAt: now })
+            .set({
+              ...changes,
+              ...(changes.status === 'published' && {
+                publishedAt: sql`coalesce(${products.publishedAt}, ${now})`,
+              }),
+              updatedAt: now,
+            })
             .where(and(isOwn(shopId, productId), isReady))
             .returning({ id: products.id });
           const found = await findOwn(tx, shopId, productId);

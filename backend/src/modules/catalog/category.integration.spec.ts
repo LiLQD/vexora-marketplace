@@ -156,7 +156,10 @@ describe('the category of a product', () => {
 
   it('may be missing in products published before categories existed', async () => {
     const { id } = await newProduct();
-    await admin.query(`UPDATE catalog.products SET status = 'published' WHERE id = $1`, [id]);
+    await admin.query(
+      `UPDATE catalog.products SET status = 'published', published_at = now() WHERE id = $1`,
+      [id],
+    );
     const edited = await update(id, { name: 'Corrected' });
     expect(edited).toMatchObject({ name: 'Corrected', status: 'published', category: null });
     await update(id, { status: 'draft' });

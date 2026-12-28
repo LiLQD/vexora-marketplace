@@ -156,6 +156,15 @@ beforeEach(async () => {
   await admin.query('DELETE FROM iam.users');
 });
 
+describe('active users with PostgreSQL', () => {
+  it('are found among others', async () => {
+    const [active, closed] = [await activeUser('open'), await activeUser('closed')];
+    await admin.query(`UPDATE iam.users SET status = 'suspended' WHERE id = $1`, [closed.userId]);
+    const ids = [closed.userId, active.userId, '00000000-0000-4000-8000-000000000000'];
+    expect(await users.findActive(ids, soon())).toEqual([active.userId]);
+  });
+});
+
 describe('deactivation with PostgreSQL', () => {
   it('ends everything that gives access and records it', async () => {
     await activeAdmin('remaining');

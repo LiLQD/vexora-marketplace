@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { Database } from '../../shared/database/database.js';
 import { SmtpClient } from '../../shared/email/smtp-client.js';
+import { ActiveUsers } from './application/active-users.js';
 import { AuthenticateSession } from './application/authenticate-session.js';
 import { ChangeAccountStatus } from './application/change-account-status.js';
 import { ChangePassword } from './application/change-password.js';
@@ -59,7 +60,7 @@ export class IamModule {
         AccountStatusController,
       ],
       // Lets other modules use SessionGuard, AdminGuard, and @CurrentUser().
-      exports: [AuthenticateSession, UserContacts],
+      exports: [ActiveUsers, AuthenticateSession, UserContacts],
       providers: [
         Argon2PasswordHasher,
         LoginAttempts,
@@ -108,6 +109,11 @@ export class IamModule {
           provide: SmtpMailer,
           useFactory: (smtp: SmtpClient) => new SmtpMailer(smtp),
           inject: [SmtpClient],
+        },
+        {
+          provide: ActiveUsers,
+          useFactory: (users: PostgresUserRepository) => new ActiveUsers(users),
+          inject: [PostgresUserRepository],
         },
         {
           provide: UserContacts,

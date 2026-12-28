@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PublicShopRepository } from '../domain/public-shop.js';
+import type { ActiveOwners, PublicShopRepository } from '../domain/public-shop.js';
 import type { ReviewedShop, ShopOwners } from '../domain/shop-review.js';
 import type { ShopStatusNotifier, ShopStatusRepository } from '../domain/shop-status.js';
 import { ChangeShopStatus } from './change-shop-status.js';
+import { OpenShops } from './open-shops.js';
 import { ViewShop } from './view-shop.js';
 
 const ADMIN = '11111111-2222-4333-8444-abcdefabcdef';
 const OWNER = '3f1c9c1e-5d0f-4c57-9b1c-0a7d6a1f2b3c';
 const SHOP = 'aaaaaaaa-5d0f-4c57-9b1c-0a7d6a1f2b3c';
 const publicShop = {
+  id: SHOP,
   name: 'Lúa Mới',
   slug: 'lua-moi',
   description: 'Handmade bags',
@@ -16,7 +18,6 @@ const publicShop = {
 };
 const shop: ReviewedShop = {
   ...publicShop,
-  id: SHOP,
   ownerId: OWNER,
   status: 'suspended',
   rejectionReason: null,
@@ -29,6 +30,8 @@ const shop: ReviewedShop = {
 const findOwner = vi.fn<ShopStatusRepository['findOwner']>();
 const changeStatus = vi.fn<ShopStatusRepository['changeStatus']>();
 const findApproved = vi.fn<PublicShopRepository['findApproved']>();
+const findManyApproved = vi.fn<PublicShopRepository['findManyApproved']>();
+const among = vi.fn<ActiveOwners['among']>();
 const find = vi.fn<ShopOwners['find']>();
 const shopSuspended = vi.fn<ShopStatusNotifier['shopSuspended']>();
 const shopRestored = vi.fn<ShopStatusNotifier['shopRestored']>();
@@ -39,6 +42,8 @@ beforeEach(() => {
   findOwner.mockReset().mockResolvedValue(OWNER);
   changeStatus.mockReset().mockResolvedValue(shop);
   findApproved.mockReset().mockResolvedValue({ ownerId: OWNER, shop: publicShop });
+  findManyApproved.mockReset().mockResolvedValue([{ ownerId: OWNER, shop: publicShop }]);
+  among.mockReset().mockResolvedValue(new Set([OWNER]));
   find.mockReset().mockResolvedValue(owner);
   shopSuspended.mockReset().mockResolvedValue();
   shopRestored.mockReset().mockResolvedValue();
@@ -132,14 +137,16 @@ describe('ChangeShopStatus', () => {
   });
 });
 
+const openShops = new OpenShops({ findApproved, findManyApproved }, { among });
+
 describe('ViewShop', () => {
-  const useCase = new ViewShop({ findApproved }, { find });
+  const useCase = new ViewShop(openShops);
   const missing = { kind: 'not_found', code: 'shop_not_found', message: 'Shop not found' };
 
   it('shows an approved shop of an active owner', async () => {
     await expect(useCase.execute('lua-moi', signal)).resolves.toBe(publicShop);
     expect(findApproved).toHaveBeenCalledExactlyOnceWith('lua-moi', signal);
-    expect(find).toHaveBeenCalledExactlyOnceWith(OWNER, signal);
+    expect(among).toHaveBeenCalledExactlyOnceWith([OWNER], signal);
   });
 
   it('hides everything else in the same way', async () => {
@@ -149,14 +156,30 @@ describe('ViewShop', () => {
     expect(findApproved).not.toHaveBeenCalled();
     findApproved.mockResolvedValueOnce(undefined);
     await expect(useCase.execute('lua-moi', signal)).rejects.toMatchObject(missing);
-    for (const hidden of [undefined, { ...owner, active: false }]) {
-      find.mockResolvedValueOnce(hidden);
-      await expect(useCase.execute('lua-moi', signal)).rejects.toMatchObject(missing);
-    }
+    among.mockResolvedValueOnce(new Set());
+    await expect(useCase.execute('lua-moi', signal)).rejects.toMatchObject(missing);
   });
 
   it('shows nothing when the owner cannot be checked', async () => {
-    find.mockRejectedValue(new Error('down'));
+    among.mockRejectedValue(new Error('down'));
     await expect(useCase.execute('lua-moi', signal)).rejects.toThrow('down');
+  });
+});
+
+describe('OpenShops', () => {
+  const OTHER = 'bbbbbbbb-5d0f-4c57-9b1c-0a7d6a1f2b3c';
+
+  it('returns approved shops of active owners by their IDs', async () => {
+    const other = { ownerId: 'closed', shop: { ...publicShop, id: OTHER } };
+    findManyApproved.mockResolvedValue([other, { ownerId: OWNER, shop: publicShop }]);
+    const found = await openShops.findMany([SHOP, OTHER], signal);
+    expect([...found]).toEqual([[SHOP, publicShop]]);
+    expect(findManyApproved).toHaveBeenCalledExactlyOnceWith([SHOP, OTHER], signal);
+    expect(among).toHaveBeenCalledExactlyOnceWith(['closed', OWNER], signal);
+  });
+
+  it('asks nothing about no shops', async () => {
+    expect((await openShops.findMany([], signal)).size).toBe(0);
+    expect(findManyApproved).not.toHaveBeenCalled();
   });
 });

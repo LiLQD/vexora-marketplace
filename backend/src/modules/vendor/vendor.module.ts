@@ -1,10 +1,11 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { Database } from '../../shared/database/database.js';
 import { SmtpClient } from '../../shared/email/smtp-client.js';
-import { UserContacts } from '../iam/index.js';
+import { ActiveUsers, UserContacts } from '../iam/index.js';
 import { ChangeShopStatus } from './application/change-shop-status.js';
 import { ListShops } from './application/list-shops.js';
 import { ManageOwnShop } from './application/manage-own-shop.js';
+import { OpenShops } from './application/open-shops.js';
 import { ReviewShop } from './application/review-shop.js';
 import { SellerShops } from './application/seller-shops.js';
 import { ViewShop } from './application/view-shop.js';
@@ -18,7 +19,7 @@ import { PostgresShopRepository } from './infrastructure/postgres/postgres-shop.
 
 @Module({})
 export class VendorModule {
-  /** Needs the application's own IamModule, which provides the guards and UserContacts. */
+  /** Needs the application's own IamModule, which provides the guards and lookups of users. */
   static forRoot(iam: DynamicModule): DynamicModule {
     return {
       module: VendorModule,
@@ -29,7 +30,7 @@ export class VendorModule {
         ShopReviewController,
         ShopStatusController,
       ],
-      exports: [SellerShops],
+      exports: [OpenShops, SellerShops],
       providers: [
         {
           provide: SellerShops,
@@ -80,10 +81,15 @@ export class VendorModule {
           inject: [PostgresShopReviewRepository, UserContacts, ShopMailer],
         },
         {
+          provide: OpenShops,
+          useFactory: (shops: PostgresShopRepository, owners: ActiveUsers) =>
+            new OpenShops(shops, owners),
+          inject: [PostgresShopRepository, ActiveUsers],
+        },
+        {
           provide: ViewShop,
-          useFactory: (shops: PostgresShopRepository, owners: UserContacts) =>
-            new ViewShop(shops, owners),
-          inject: [PostgresShopRepository, UserContacts],
+          useFactory: (shops: OpenShops) => new ViewShop(shops),
+          inject: [OpenShops],
         },
       ],
     };

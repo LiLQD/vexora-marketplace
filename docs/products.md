@@ -26,7 +26,7 @@ curl -i -b cookies.txt http://localhost:8080/api/v1/catalog/products
 
 ## Behavior
 
-- New products are `draft`. The owner can publish them and take them back. There is no public page yet.
+- New products are `draft`. The owner can publish them and take them back. Published ones are in the [public catalog](public-catalog.md) while the shop is open.
 - Creating and publishing need an approved shop: 409 `shop_not_approved`. While a shop is suspended, its owner can still see, edit, and take back products.
 - Publishing also needs a [category](categories.md): 409 `category_required`.
 - The price is a whole number of VND from 1,000 to 1,000,000,000. In JSON it is a plain integer: `1000.5`, `1e3`, and `"1000"` return 400.

@@ -20,6 +20,11 @@ export interface UserRepository {
   findById(id: string, signal: AbortSignal): Promise<Account | undefined>;
 }
 
+export interface ActiveUserRepository {
+  /** Returns the IDs of the active ones of these users. */
+  findActive(ids: readonly string[], signal: AbortSignal): Promise<string[]>;
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }

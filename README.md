@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products.
 
 ## Prerequisites
 
@@ -106,6 +106,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Products](docs/products.md)
 - [Stock](docs/stock.md)
 - [Categories](docs/categories.md)
+- [Public catalog](docs/public-catalog.md)
 
 ## Architecture decisions
 
@@ -128,6 +129,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Money in TypeScript, and products without variants](docs/adr/017-money-and-products.md)
 - [Stock and reservations](docs/adr/018-stock-reservations.md)
 - [Categories in one level](docs/adr/019-categories.md)
+- [Public catalog across modules](docs/adr/020-public-catalog.md)
 
 ## Evolution log
 
@@ -149,3 +151,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Catalog products: drafts and published products with exact VND prices.
 - Catalog stock: quantities set by sellers, and reservations for orders that cannot oversell.
 - Catalog categories: managed by admins, chosen by sellers, and needed to publish.
+- Public catalog: published products by shop or category, hidden at once when a shop or account closes. This completes the catalog module for v1.
