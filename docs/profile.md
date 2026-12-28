@@ -40,4 +40,4 @@ rm cookies.txt
 - Invalid, expired, used, cancelled, and replaced tokens all return 422 `invalid_email_change_token`.
 - If the token cannot be sent, the answer is 503 `email_unavailable` and an immediate retry is allowed. A notice that cannot be sent is only logged.
 - Changing or resetting the password cancels a pending email change.
-- Limits per process: 20 name updates, 10 change requests, and 20 confirmations per minute per address; one change request per minute per user; 5 emails per hour per user and per new address; 5 wrong current passwords per 15 minutes per user, shared with password changes.
+- Limits per process: 20 name updates, 10 change requests, and 20 confirmations per minute per address; one change request per minute per user; 5 emails per hour per user and per new address; 5 wrong current passwords per 15 minutes per user, shared with password and role changes.
