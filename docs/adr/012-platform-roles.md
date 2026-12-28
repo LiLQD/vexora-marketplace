@@ -22,7 +22,7 @@ Some actions, such as suspending an account or approving a seller, belong to peo
 
 ## Consequences
 
-Anything else that can remove an active admin, such as suspension in feature 8, must take the same lock and apply the same rule.
+Anything else that can remove an active admin must take the same lock and apply the same rule. Suspension and deactivation do ([ADR 013](013-account-lifecycle.md)).
 
 If every admin loses access to their account, only someone with database access can help. That person could already change the data directly, so the command gives them nothing new.
 

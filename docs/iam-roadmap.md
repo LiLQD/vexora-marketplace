@@ -43,7 +43,7 @@ Feature 1 uses branch `feat/iam-registration`. `POST /api/v1/iam/registrations` 
 
 Include schema/migrations, real hashing, HTTP validation, centralized errors, bounded hashing and request throttling, tests, OpenAPI, and local setup. Confirm persistence after an API restart. Make small Conventional Commits on this one branch and open one PR; never merge it.
 
-Resume by checking the actual branch/PR state and this ordered roadmap. Feature 1 was merged in PR #3. Feature 2 was merged in PR #4; see [its API flow and limitations](email-verification.md). Feature 3 is described in [login and sessions](sessions.md), feature 4 in [password change and recovery](passwords.md), and feature 5 in [profile and email changes](profile.md). Feature 6 is described with [sessions](sessions.md). Feature 7 is described in [platform roles](roles.md). Feature 8 is next, once its scope is confirmed. Do not treat this roadmap as authorization to implement later features prematurely.
+Resume by checking the actual branch/PR state and this ordered roadmap. Feature 1 was merged in PR #3. Feature 2 was merged in PR #4; see [its API flow and limitations](email-verification.md). Feature 3 is described in [login and sessions](sessions.md), feature 4 in [password change and recovery](passwords.md), and feature 5 in [profile and email changes](profile.md). Feature 6 is described with [sessions](sessions.md). Feature 7 is described in [platform roles](roles.md). Feature 8, the last one, is described in [account lifecycle](account-lifecycle.md). The deferred k6 and performance measurements come next, once their scope is confirmed. Do not treat this roadmap as authorization to implement later features prematurely.
 
 ## Approved feature 2 amendments
 
@@ -56,4 +56,5 @@ Resume by checking the actual branch/PR state and this ordered roadmap. Feature 
 - Feature 5: a display name is the only profile field. An email change needs the current password, a token sent to the new address, and a session, and ends every other session. See [ADR 010](adr/010-email-changes.md).
 - Feature 6: sessions record the browser string but no IP address, and `DELETE /me/sessions` keeps the current session. See [ADR 011](adr/011-session-management.md).
 - Feature 7: `admin` is the only role, every role change needs the admin's current password, and changes are recorded in `iam.audit_events`. See [ADR 012](adr/012-platform-roles.md).
+- Feature 8: suspension and deactivation remove the admin role, login explains the status to whoever has the password, and only an admin can restore an account. See [ADR 013](adr/013-account-lifecycle.md).
 - Feature 3 sessions expire after 7 days idle and 30 days absolute.

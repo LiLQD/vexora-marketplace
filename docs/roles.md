@@ -33,7 +33,7 @@ Send `"roles":[]` to remove the role.
 - The list replaces the user's roles. It applies to their next request, without a new login.
 - Users who are not admins get 403 `admin_required`, whatever they send.
 - The last active admin cannot be removed: 409 `last_admin`. Otherwise an admin may give up their own role.
-- An unknown or malformed user ID returns 404 `user_not_found`. Giving the role to an unverified user returns 409 `user_not_verified`.
+- An unknown or malformed user ID returns 404 `user_not_found`. Giving the role to an unverified user returns 409 `user_not_verified`, and to a suspended or deactivated one 409 `user_not_active`.
 - Limits per process: 20 changes per minute per address, and 5 wrong current passwords per 15 minutes per user, shared with password and email changes.
 - Each change adds a row to `iam.audit_events` with the time, admin, user, roles before and after, and request ID. A request that changes nothing adds none. There is no endpoint to read it:
 
