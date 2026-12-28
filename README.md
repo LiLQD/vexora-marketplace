@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop.
 
 ## Prerequisites
 
@@ -93,6 +93,11 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Account lifecycle](docs/account-lifecycle.md)
 - [OpenAPI contract](docs/openapi.yaml)
 
+## Vendor
+
+- [Roadmap](docs/vendor-roadmap.md)
+- [Shop application](docs/shop-application.md)
+
 ## Architecture decisions
 
 - [Money as int64 in VND](docs/adr/001-money-as-int64.md)
@@ -108,6 +113,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Session management](docs/adr/011-session-management.md)
 - [Platform roles](docs/adr/012-platform-roles.md)
 - [Account lifecycle](docs/adr/013-account-lifecycle.md)
+- [Module boundaries](docs/adr/014-module-boundaries.md)
 
 ## Evolution log
 
@@ -123,3 +129,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - IAM session management: list live sessions, end one, or end all others.
 - IAM roles: an admin role with a reusable guard, a first-admin command, an audit log, and a last-admin rule that holds under concurrency.
 - IAM account lifecycle: deactivation, suspension, and restoring, which take effect at once. This completes the eight IAM features.
+- Vendor shop application: the second module, with its own schema and a lint rule that keeps it out of IAM's internals.
