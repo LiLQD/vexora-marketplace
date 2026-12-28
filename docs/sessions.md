@@ -53,4 +53,6 @@ Import the IAM module, then:
 create(@CurrentUser() user: User) {}
 ```
 
+For admins only, use `AdminGuard` instead; see [platform roles](roles.md).
+
 `SessionGuard` requires a live session and checks the origin of every request other than GET and HEAD, so GET routes must not change anything.

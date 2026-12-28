@@ -10,7 +10,7 @@ import { AuthenticateSession } from '../../application/authenticate-session.js';
 import type { User } from '../../domain/user.js';
 import { readSessionCookie } from './session-cookie.js';
 
-type Authenticated = Request & { user?: User };
+export type Authenticated = Request & { user?: User };
 
 /**
  * Requires a live session. Requests that can change something are also checked

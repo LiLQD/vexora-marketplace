@@ -57,6 +57,20 @@
       "when": 8,
       "tag": "00008_session_user_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 9,
+      "tag": "00009_user_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 10,
+      "tag": "00010_audit_events",
+      "breakpoints": true
     }
   ]
 }

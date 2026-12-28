@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, and session management are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, and admin roles are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
 
 ## Prerequisites
 
@@ -28,6 +28,7 @@ Postgres and Redis publish ports only on `127.0.0.1`. Images use full patch vers
 make check          # Format, lint, type-check, test and build
 make contract-test  # Check the HTTP API from outside; see contract-tests/README.md
 make migrate        # Apply pending migrations to DATABASE_URL
+make first-admin EMAIL=you@example.com  # Make a verified account the first admin
 make run            # Start the API in watch mode
 make down           # Stop services; preserve named volumes
 ```
@@ -88,6 +89,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Login and sessions](docs/sessions.md)
 - [Password change and recovery](docs/passwords.md)
 - [Profile and email changes](docs/profile.md)
+- [Platform roles](docs/roles.md)
 - [OpenAPI contract](docs/openapi.yaml)
 
 ## Architecture decisions
@@ -103,6 +105,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Password change and recovery](docs/adr/009-password-change-and-recovery.md)
 - [Email changes](docs/adr/010-email-changes.md)
 - [Session management](docs/adr/011-session-management.md)
+- [Platform roles](docs/adr/012-platform-roles.md)
 
 ## Evolution log
 
@@ -116,3 +119,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - IAM passwords: change and email recovery that end every earlier session, safe against simultaneous logins.
 - IAM profile: display name, and email changes that prove access to the new mailbox and cannot be raced.
 - IAM session management: list live sessions, end one, or end all others.
+- IAM roles: an admin role with a reusable guard, a first-admin command, an audit log, and a last-admin rule that holds under concurrency.

@@ -51,6 +51,36 @@ describe('parseStringObject', () => {
     expect(parse(text)).toBeUndefined();
   });
 
+  const parseList = (text: string) => parseStringObject(Buffer.from(text), ['email'], ['roles']);
+
+  it.each([
+    ['{"roles":[]}', { roles: [] }],
+    ['{ "roles" : [ ] , "email" : "a" }', { roles: [], email: 'a' }],
+    ['{"roles":["a"]}', { roles: ['a'] }],
+    [' {"email":"a","roles": [ "a" , "],\\"" ] } ', { email: 'a', roles: ['a', '],"'] }],
+  ])('accepts the list in %s', (text, expected) => {
+    expect(parseList(text)).toEqual(expected);
+  });
+
+  it.each([
+    '{"roles":"a"}',
+    '{"roles":["a",]}',
+    '{"roles":[,"a"]}',
+    '{"roles":["a" "b"]}',
+    '{"roles":["a"}',
+    '{"roles":["a"]',
+    '{"roles":["a"]]}',
+    '{"roles":[1]}',
+    '{"roles":[null]}',
+    '{"roles":[["a"]]}',
+    '{"roles":{"a":"b"}}',
+    '{"roles":[],"roles":["admin"]}',
+    '{"email":["a"]}',
+    '["roles"]',
+  ])('rejects the list in %s', (text) => {
+    expect(parseList(text)).toBeUndefined();
+  });
+
   it('rejects invalid UTF-8', () => {
     const body = Buffer.concat([Buffer.from('{"email":"'), Buffer.from([0xff]), Buffer.from('"}')]);
     expect(parseStringObject(body, ['email'])).toBeUndefined();

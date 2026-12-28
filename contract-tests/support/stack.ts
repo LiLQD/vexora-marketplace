@@ -79,6 +79,7 @@ export class Stack {
   mailUrl = '';
   logs = '';
   #out = '';
+  #databaseUrl = '';
   #api: ChildProcess | undefined;
   #postgres: Container | undefined;
   #mailpit: Container | undefined;
@@ -107,13 +108,14 @@ export class Stack {
     const port = await freePort();
     this.baseUrl = `http://127.0.0.1:${port}`;
     const [postgresPort] = this.#postgres!.ports;
+    this.#databaseUrl = `postgres://contract:isolated_test_only@127.0.0.1:${postgresPort}/contract?sslmode=disable`;
     const env = {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       HTTP_ADDR: `127.0.0.1:${port}`,
       LOG_LEVEL: 'INFO',
       SHUTDOWN_TIMEOUT: '10s',
-      DATABASE_URL: `postgres://contract:isolated_test_only@127.0.0.1:${postgresPort}/contract?sslmode=disable`,
+      DATABASE_URL: this.#databaseUrl,
       SMTP_ADDR: `127.0.0.1:${this.#mailpit!.ports[0]}`,
       SMTP_FROM: 'no-reply@vexora.local',
       SMTP_TLS: 'none',
@@ -160,6 +162,17 @@ export class Stack {
     this.#mailpit = container;
     this.mailUrl = `http://127.0.0.1:${container.ports[1]}`;
     await until('Mailpit', () => reachable(`${this.mailUrl}/readyz`));
+  }
+
+  /** Runs the operator's command, and keeps its output with the API's logs. */
+  async firstAdmin(email: string): Promise<{ ok: boolean; output: string }> {
+    const env = { PATH: process.env.PATH, DATABASE_URL: this.#databaseUrl, EMAIL: email };
+    const { ok, output } = await run('node', [join(this.#out, 'dist/first-admin.js')], { cwd: this.#out, env }).then(
+      ({ stdout }) => ({ ok: true, output: stdout }),
+      ({ stderr }) => ({ ok: false, output: String(stderr) }),
+    );
+    this.logs += output;
+    return { ok, output };
   }
 
   async stopMail(): Promise<void> {

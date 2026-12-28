@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { assertDocumented } from './openapi.ts';
 
 export type Reply = { status: number; headers: IncomingHttpHeaders; text: string; json: any; elapsedMs: number };
-export type SendOptions = { method?: string; body?: string | Buffer; headers?: Record<string, string>; ip?: string };
+export type SendOptions = { method?: string; body?: string | Buffer; headers?: Record<string, string>; ip?: string; /** Names a path with parameters. */ documentedAs?: string };
 
 let addresses = 0;
 /** A loopback source address with unused rate limits. Linux accepts all of 127.0.0.0/8. */
@@ -68,7 +68,7 @@ export class Client {
     const raw = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     const headers = { 'Content-Type': 'application/json', ...options.headers };
     const reply = await this.send(path, { ...options, method, body: raw, headers });
-    assertDocumented(method, path, reply);
+    assertDocumented(method, options.documentedAs ?? path, reply);
     return reply;
   }
 }

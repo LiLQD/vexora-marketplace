@@ -1,3 +1,5 @@
+import type { Role } from './role.js';
+
 export type User = {
   id: string;
   /** Canonical: trimmed and lowercase. */
@@ -5,6 +7,7 @@ export type User = {
   /** Null until the user chooses one. */
   displayName: string | null;
   status: string;
+  roles: Role[];
   createdAt: Date;
 };
 

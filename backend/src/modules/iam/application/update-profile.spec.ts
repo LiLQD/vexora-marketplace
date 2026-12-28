@@ -6,6 +6,7 @@ const user = {
   id: 'id',
   email: 'buyer@example.com',
   displayName: 'Buyer',
+  roles: [],
   status: 'active',
   createdAt: new Date(),
 };
