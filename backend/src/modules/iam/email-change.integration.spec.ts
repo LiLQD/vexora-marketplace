@@ -53,7 +53,7 @@ type Login = { userId: string; email: string; session: TokenDigest };
 
 async function openSession(userId: string, checkedEmail: string) {
   const { digest } = newToken();
-  const session = { userId, digest, checkedEmail, checkedHash: 'old' };
+  const session = { userId, digest, checkedEmail, checkedHash: 'old', userAgent: null };
   return (await sessions.create(session, soon())) ? digest : undefined;
 }
 /** Creates an active account that is logged in. */
@@ -80,7 +80,10 @@ async function pending(login: Login, newEmail: string): Promise<TokenDigest> {
 }
 async function confirm({ userId, session: currentSession }: Login, digest: TokenDigest) {
   const newSession = newToken().digest;
-  const outcome = await changes.confirm({ userId, digest, currentSession, newSession }, soon());
+  const outcome = await changes.confirm(
+    { userId, digest, currentSession, newSession, userAgent: 'Browser' },
+    soon(),
+  );
   return { outcome, newSession, changed: typeof outcome === 'object' };
 }
 async function reserveReset(email: string): Promise<TokenDigest | undefined> {
@@ -95,6 +98,7 @@ const changePassword = ({ userId, session: currentSession }: Login) =>
       newHash: 'changed',
       currentSession,
       newSession: newToken().digest,
+      userAgent: null,
     },
     soon(),
   );
@@ -217,7 +221,7 @@ describe('email change with PostgreSQL', () => {
     await blocker.query('BEGIN');
     await blocker.query('SELECT 1 FROM iam.users WHERE id = $1 FOR UPDATE', [userId]);
     const attempt = changes.confirm(
-      { userId, digest, currentSession, newSession: newToken().digest },
+      { userId, digest, currentSession, newSession: newToken().digest, userAgent: null },
       AbortSignal.timeout(200),
     );
     await expect(attempt).rejects.toMatchObject({ code: 'database_unavailable' });
@@ -231,7 +235,12 @@ describe('email change with PostgreSQL', () => {
     const changer = await activeUser('cancel-change');
     const cancelled = await pending(changer, 'thief-1@example.com');
     expect(await changePassword(changer)).toBe(true);
-    const login = { userId: changer.userId, checkedEmail: changer.email, checkedHash: 'changed' };
+    const login = {
+      userId: changer.userId,
+      checkedEmail: changer.email,
+      checkedHash: 'changed',
+      userAgent: null,
+    };
     const { digest: session } = newToken();
     expect(await sessions.create({ ...login, digest: session }, soon())).toBe(true);
     expect((await confirm({ ...changer, session }, cancelled)).outcome).toBe('invalid_token');

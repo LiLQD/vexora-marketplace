@@ -4,6 +4,14 @@ import type { SessionRepository } from '../domain/session.js';
 import { newToken, tokenDigest } from '../domain/token.js';
 import { isValidEmail, type User, type UserRepository } from '../domain/user.js';
 
+type Input = {
+  email: string;
+  password: string;
+  userAgent: string | null;
+  /** From the cookie the client already has, or empty. */
+  previousSecret: string;
+};
+
 export class LogIn {
   constructor(
     private readonly users: UserRepository,
@@ -16,10 +24,8 @@ export class LogIn {
    * Success ends the session of `previousSecret`, whose cookie the new one replaces.
    */
   async execute(
-    email: string,
-    password: string,
+    { email, password, userAgent, previousSecret }: Input,
     signal: AbortSignal,
-    previousSecret = '',
   ): Promise<{ user: User; secret: string }> {
     const found = isValidEmail(email) ? await this.users.findByEmail(email, signal) : undefined;
     // Unverified accounts have no hash, so they are checked like unknown ones.
@@ -31,6 +37,7 @@ export class LogIn {
       digest,
       checkedEmail: found.user.email,
       checkedHash: found.passwordHash,
+      userAgent,
       replaced: tokenDigest(previousSecret),
     };
     if (!(await this.sessions.create(session, signal))) throw refused();

@@ -48,7 +48,14 @@ describe('ChangePassword', () => {
   const session = newToken();
   const execute = (input: { currentPassword?: string; newPassword?: string } = {}) =>
     useCase.execute(
-      { user, sessionSecret: session.token, currentPassword: CURRENT, newPassword: NEXT, ...input },
+      {
+        user,
+        sessionSecret: session.token,
+        userAgent: 'Browser',
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+        ...input,
+      },
       signal,
     );
 
@@ -63,6 +70,7 @@ describe('ChangePassword', () => {
         newHash: 'new-hash',
         currentSession: session.digest,
         newSession: tokenDigest(secret),
+        userAgent: 'Browser',
       },
       signal,
     );

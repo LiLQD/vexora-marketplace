@@ -52,7 +52,7 @@ export class PostgresEmailChangeRepository
   }
 
   async confirm(confirmation: EmailChangeConfirmation, signal: AbortSignal) {
-    const { userId, digest, currentSession, newSession } = confirmation;
+    const { userId, digest, currentSession, newSession, userAgent } = confirmation;
     return this.translated('confirm email change', async () => {
       try {
         return await this.database.transaction(signal, async (tx) => {
@@ -73,7 +73,7 @@ export class PostgresEmailChangeRepository
           await tx.delete(sessions).where(eq(sessions.userId, userId));
           // Its token went to the previous mailbox.
           await tx.delete(passwordResets).where(eq(passwordResets.userId, userId));
-          await insertSession(tx, userId, newSession);
+          await insertSession(tx, userId, newSession, userAgent);
           return { user: user!, previousEmail: account.email };
         });
       } catch (error) {

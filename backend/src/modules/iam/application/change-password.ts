@@ -9,7 +9,13 @@ import type { User, UserRepository } from '../domain/user.js';
 import { checkCurrentPassword, sessionEnded } from './current-password.js';
 import { notify } from './notify.js';
 
-type Input = { user: User; sessionSecret: string; currentPassword: string; newPassword: string };
+type Input = {
+  user: User;
+  sessionSecret: string;
+  userAgent: string | null;
+  currentPassword: string;
+  newPassword: string;
+};
 
 export class ChangePassword {
   constructor(
@@ -21,7 +27,7 @@ export class ChangePassword {
 
   /** Returns the secret of the session that replaces all of the user's sessions. */
   async execute(
-    { user, sessionSecret, currentPassword, newPassword }: Input,
+    { user, sessionSecret, userAgent, currentPassword, newPassword }: Input,
     signal: AbortSignal,
   ): Promise<{ secret: string; notified: boolean }> {
     const problem =
@@ -49,7 +55,7 @@ export class ChangePassword {
     const newHash = await this.passwords.hash(newPassword);
     const { token: secret, digest: newSession } = newToken();
     const changed = await this.changes.change(
-      { userId: user.id, checkedHash, newHash, currentSession, newSession },
+      { userId: user.id, checkedHash, newHash, currentSession, newSession, userAgent },
       signal,
     );
     if (!changed) throw sessionEnded();

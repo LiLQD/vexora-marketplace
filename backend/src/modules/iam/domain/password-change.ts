@@ -8,6 +8,8 @@ export type PasswordChange = {
   /** The session that asks for the change, and the one that takes its place. */
   currentSession: TokenDigest;
   newSession: TokenDigest;
+  /** What the client of the new session calls itself, or null. */
+  userAgent: string | null;
 };
 
 export interface PasswordChangeRepository {

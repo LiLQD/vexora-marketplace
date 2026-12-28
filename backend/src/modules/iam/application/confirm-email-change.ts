@@ -6,7 +6,12 @@ import { sessionEnded } from './current-password.js';
 import { emailTaken } from './email-taken.js';
 import { notify } from './notify.js';
 
-type Input = { userId: string; sessionSecret: string; token: string };
+type Input = {
+  userId: string;
+  sessionSecret: string;
+  userAgent: string | null;
+  token: string;
+};
 
 export class ConfirmEmailChange {
   constructor(
@@ -16,7 +21,7 @@ export class ConfirmEmailChange {
 
   /** Returns the secret of the session that replaces all of the user's sessions. */
   async execute(
-    { userId, sessionSecret, token }: Input,
+    { userId, sessionSecret, userAgent, token }: Input,
     signal: AbortSignal,
   ): Promise<{ user: User; secret: string; notified: boolean }> {
     const currentSession = tokenDigest(sessionSecret);
@@ -25,7 +30,7 @@ export class ConfirmEmailChange {
     if (!digest) throw invalidToken();
     const { token: secret, digest: newSession } = newToken();
     const outcome = await this.changes.confirm(
-      { userId, digest, currentSession, newSession },
+      { userId, digest, currentSession, newSession, userAgent },
       signal,
     );
     if (outcome === 'session_ended') throw sessionEnded();

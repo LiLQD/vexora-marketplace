@@ -33,7 +33,11 @@ beforeEach(() => {
 describe('LogIn', () => {
   const users = { create: vi.fn(), findByEmail, findById: vi.fn() };
   const logIn = new LogIn(users, { hash: vi.fn(), verify }, sessions);
-  const execute = (email = user.email) => logIn.execute(email, 'the password', signal);
+  const execute = (email = user.email, previousSecret = '') =>
+    logIn.execute(
+      { email, password: 'the password', userAgent: 'Browser', previousSecret },
+      signal,
+    );
 
   it('returns a new secret and stores only its digest', async () => {
     const first = await execute();
@@ -46,6 +50,7 @@ describe('LogIn', () => {
         digest,
         checkedEmail: user.email,
         checkedHash: 'encoded-hash',
+        userAgent: 'Browser',
         replaced: undefined,
       },
       signal,
@@ -55,7 +60,7 @@ describe('LogIn', () => {
 
   it('replaces the session whose secret the client already had', async () => {
     const { token, digest } = newToken();
-    const { secret } = await logIn.execute(user.email, 'the password', signal, token);
+    const { secret } = await execute(user.email, token);
     expect(create.mock.calls[0]![0]).toMatchObject({
       digest: tokenDigest(secret),
       replaced: digest,

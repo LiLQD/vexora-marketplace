@@ -11,6 +11,7 @@ import { normalizeEmail, type User } from '../../domain/user.js';
 import { PasswordGuesses } from './password-guesses.js';
 import { readSessionCookie, setSessionCookie } from './session-cookie.js';
 import { CurrentUser, SessionGuard } from './session.guard.js';
+import { readUserAgent } from './user-agent.js';
 import { presentUser } from './user.presenter.js';
 
 const TIME_LIMIT_MS = 2_000;
@@ -74,6 +75,7 @@ export class EmailChangeController {
     const confirmation = {
       userId: user.id,
       sessionSecret: readSessionCookie(request),
+      userAgent: readUserAgent(request),
       token: input.token ?? '',
     };
     const changed = await this.confirmChange.execute(
