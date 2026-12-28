@@ -50,7 +50,7 @@ describe('the catalog schema', () => {
   it('has its own history and no foreign keys to other modules, and is required at startup', async () => {
     await migrateUp(container.getConnectionUri());
     const history = await admin.query('SELECT 1 FROM catalog.drizzle_migrations');
-    expect(history.rowCount).toBe(1);
+    expect(history.rowCount).toBe(2);
     const keys = await admin.query(
       `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'catalog'::regnamespace
        AND (SELECT relnamespace FROM pg_class WHERE oid = confrelid) <> connamespace`,
@@ -92,7 +92,11 @@ describe('products with PostgreSQL', () => {
   it('creates a draft and changes only what is given', async () => {
     const shop = randomUUID();
     const created = await create(shop);
-    expect(created).toMatchObject({ ...DETAILS, status: 'draft' });
+    expect(created).toMatchObject({
+      ...DETAILS,
+      status: 'draft',
+      stock: { quantity: 0, reserved: 0 },
+    });
     expect(await products.find(shop, created.id, soon())).toEqual(created);
     const price = vnd(1_000_000_000);
     const updated = (await products.update(shop, created.id, { price }, soon()))!;
@@ -136,6 +140,10 @@ describe('products with PostgreSQL', () => {
       `INSERT INTO catalog.products (shop_id, name, description, price, created_at, updated_at)
        SELECT $1, 'same-' || n, 'x', 1000, '2026-01-01 00:00:00.1236Z', now()
        FROM generate_series(1, 6) AS n`,
+      [shop],
+    );
+    await admin.query(
+      'INSERT INTO catalog.stock (product_id) SELECT id FROM catalog.products WHERE shop_id = $1 ON CONFLICT DO NOTHING',
       [shop],
     );
     const all = await products.list(shop, undefined, 100, soon());

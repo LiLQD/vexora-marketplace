@@ -4,10 +4,10 @@ import {
   driverError,
   translateDatabaseError,
 } from '../../../../shared/database/database.errors.js';
-import type { Database } from '../../../../shared/database/database.js';
+import type { Database, Transaction } from '../../../../shared/database/database.js';
 import type { Position } from '../../../../shared/paging/page.js';
 import type { ProductDetails, ProductRepository, ProductStatus } from '../../domain/product.js';
-import { products } from './schema.js';
+import { lockedStock, products, stock } from './schema.js';
 
 const now = sql`statement_timestamp()`;
 const summary = {
@@ -17,11 +17,21 @@ const summary = {
   status: products.status,
   createdAt: products.createdAt,
   updatedAt: products.updatedAt,
+  stock: { quantity: stock.quantity, reserved: stock.reserved },
 };
 const product = { ...summary, description: products.description };
 
 const isOwn = (shopId: string, productId: string) =>
   and(eq(products.id, productId), eq(products.shopId, shopId));
+
+const findOwn = async (tx: Transaction, shopId: string, productId: string) => {
+  const [found] = await tx
+    .select(product)
+    .from(products)
+    .innerJoin(stock, eq(stock.productId, products.id))
+    .where(isOwn(shopId, productId));
+  return found;
+};
 
 export class PostgresProductRepository implements ProductRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
@@ -37,15 +47,16 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
   }
 
   async create(shopId: string, details: ProductDetails, signal: AbortSignal) {
-    return this.translated('create product', async () => {
-      const [created] = await this.database.transaction(signal, (tx) =>
-        tx
+    return this.translated('create product', () =>
+      this.database.transaction(signal, async (tx) => {
+        const [created] = await tx
           .insert(products)
           .values({ ...details, shopId, createdAt: now, updatedAt: now })
-          .returning(product),
-      );
-      return created!;
-    });
+          .returning({ id: products.id });
+        await tx.insert(stock).values({ productId: created!.id });
+        return (await findOwn(tx, shopId, created!.id))!;
+      }),
+    );
   }
 
   async list(shopId: string, after: Position | undefined, limit: number, signal: AbortSignal) {
@@ -57,6 +68,7 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
         tx
           .select(summary)
           .from(products)
+          .innerJoin(stock, eq(stock.productId, products.id))
           .where(and(eq(products.shopId, shopId), isBehind))
           .orderBy(desc(products.createdAt), desc(products.id))
           .limit(limit),
@@ -65,12 +77,9 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
   }
 
   async find(shopId: string, productId: string, signal: AbortSignal) {
-    return this.translated('find product', async () => {
-      const [found] = await this.database.transaction(signal, (tx) =>
-        tx.select(product).from(products).where(isOwn(shopId, productId)),
-      );
-      return found;
-    });
+    return this.translated('find product', () =>
+      this.database.transaction(signal, (tx) => findOwn(tx, shopId, productId)),
+    );
   }
 
   async update(
@@ -79,16 +88,41 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
     changes: Partial<ProductDetails & { status: ProductStatus }>,
     signal: AbortSignal,
   ) {
-    return this.translated('update product', async () => {
-      const [updated] = await this.database.transaction(signal, (tx) =>
-        tx
+    return this.translated('update product', () =>
+      this.database.transaction(signal, async (tx) => {
+        await tx
           .update(products)
           .set({ ...changes, updatedAt: now })
+          .where(isOwn(shopId, productId));
+        return findOwn(tx, shopId, productId);
+      }),
+    );
+  }
+
+  async setQuantity(
+    shopId: string,
+    productId: string,
+    { quantity, expected }: { quantity: number; expected: number },
+    signal: AbortSignal,
+  ) {
+    return this.translated('set stock', () =>
+      this.database.transaction(signal, async (tx) => {
+        // Orders lock the same row, so none can reserve what is being taken away.
+        const [current] = await tx
+          .select({ quantity: lockedStock.quantity, reserved: lockedStock.reserved })
+          .from(lockedStock)
+          .innerJoin(products, eq(products.id, lockedStock.productId))
           .where(isOwn(shopId, productId))
-          .returning(product),
-      );
-      return updated;
-    });
+          .for('update', { of: lockedStock });
+        if (!current) return undefined;
+        if (current.quantity !== quantity) {
+          if (current.quantity !== expected) return 'stock_changed';
+          if (quantity < current.reserved) return 'stock_reserved';
+          await tx.update(stock).set({ quantity }).where(eq(stock.productId, productId));
+        }
+        return findOwn(tx, shopId, productId);
+      }),
+    );
   }
 
   private async translated<T>(operation: string, work: () => Promise<T>): Promise<T> {

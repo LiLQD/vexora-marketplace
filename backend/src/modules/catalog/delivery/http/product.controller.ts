@@ -15,6 +15,7 @@ export class ProductController {
   private readonly creationsByIp = new RateLimiter(30, 60_000);
   private readonly updatesByIp = new RateLimiter(60, 60_000);
   private readonly statusChangesByIp = new RateLimiter(60, 60_000);
+  private readonly stockChangesByIp = new RateLimiter(60, 60_000);
 
   constructor(private readonly products: ManageProducts) {}
 
@@ -58,6 +59,20 @@ export class ProductController {
     });
     return present(await this.products.setStatus(user.id, id, status, soon()));
   }
+
+  @Put(':id/stock')
+  async setStock(@CurrentUser() user: User, @Param('id') id: string, @Req() request: Request) {
+    const message = 'Too many stock changes; retry later';
+    this.stockChangesByIp.enforce(request.socket.remoteAddress ?? '', message);
+    const input = await readJsonBody(request, {
+      fields: [],
+      integers: ['quantity', 'expected_quantity'],
+      limit: 1024,
+      expected: 'Expected one JSON object with whole number quantity and expected_quantity fields',
+    });
+    const change = { quantity: input.quantity, expected: input.expected_quantity };
+    return present(await this.products.setQuantity(user.id, id, change, soon()));
+  }
 }
 
 const readDetails = (request: Request) =>
@@ -69,13 +84,14 @@ const readDetails = (request: Request) =>
       'Expected one JSON object with string name and description fields and a whole number price',
   });
 
-const presentSummary = ({ id, name, price, status, createdAt, updatedAt }: ProductSummary) => ({
-  id,
-  name,
-  price,
-  status,
-  created_at: createdAt,
-  updated_at: updatedAt,
+const presentSummary = ({ stock, ...product }: ProductSummary) => ({
+  id: product.id,
+  name: product.name,
+  price: product.price,
+  status: product.status,
+  stock: { ...stock, available: stock.quantity - stock.reserved },
+  created_at: product.createdAt,
+  updated_at: product.updatedAt,
 });
 const present = (product: Product) => ({
   ...presentSummary(product),
