@@ -1,6 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
-import type { Config } from '../../shared/config/config.js';
 import { Database } from '../../shared/database/database.js';
+import { SmtpClient } from '../../shared/email/smtp-client.js';
 import { AuthenticateSession } from './application/authenticate-session.js';
 import { ChangeAccountStatus } from './application/change-account-status.js';
 import { ChangePassword } from './application/change-password.js';
@@ -16,6 +16,7 @@ import { RegisterUser } from './application/register-user.js';
 import { RequestEmailChange } from './application/request-email-change.js';
 import { RequestPasswordReset, RequestVerification } from './application/request-email-token.js';
 import { UpdateProfile } from './application/update-profile.js';
+import { UserContacts } from './application/user-contacts.js';
 import { AccountStatusController } from './delivery/http/account-status.controller.js';
 import { EmailChangeController } from './delivery/http/email-change.controller.js';
 import { LoginAttempts } from './delivery/http/login-attempts.js';
@@ -42,7 +43,7 @@ import { PostgresVerificationRepository } from './infrastructure/postgres/postgr
 
 @Module({})
 export class IamModule {
-  static forRoot(smtp: Config['smtp']): DynamicModule {
+  static forRoot(): DynamicModule {
     // Factories keep Nest decorators out of the domain and application layers.
     return {
       module: IamModule,
@@ -58,7 +59,7 @@ export class IamModule {
         AccountStatusController,
       ],
       // Lets other modules use SessionGuard, AdminGuard, and @CurrentUser().
-      exports: [AuthenticateSession],
+      exports: [AuthenticateSession, UserContacts],
       providers: [
         Argon2PasswordHasher,
         LoginAttempts,
@@ -103,7 +104,16 @@ export class IamModule {
           useFactory: (database: Database) => new PostgresAccountStatusRepository(database),
           inject: [Database],
         },
-        { provide: SmtpMailer, useFactory: () => new SmtpMailer(smtp) },
+        {
+          provide: SmtpMailer,
+          useFactory: (smtp: SmtpClient) => new SmtpMailer(smtp),
+          inject: [SmtpClient],
+        },
+        {
+          provide: UserContacts,
+          useFactory: (users: PostgresUserRepository) => new UserContacts(users),
+          inject: [PostgresUserRepository],
+        },
         {
           provide: RegisterUser,
           useFactory: (users: PostgresUserRepository) => new RegisterUser(users),

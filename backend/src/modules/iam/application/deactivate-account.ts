@@ -5,7 +5,7 @@ import { tokenDigest } from '../domain/token.js';
 import type { User, UserRepository } from '../domain/user.js';
 import { lastAdmin } from './admin-errors.js';
 import { checkCurrentPassword, sessionEnded } from './current-password.js';
-import { notify } from './notify.js';
+import { notify } from '../../../shared/email/notify.js';
 
 type Input = { user: User; sessionSecret: string; currentPassword: string; requestId: string };
 

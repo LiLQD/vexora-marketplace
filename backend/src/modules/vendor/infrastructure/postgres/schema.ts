@@ -1,4 +1,6 @@
-import { pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { SHOP_STATUSES } from '../../domain/shop.js';
+import { DECISIONS } from '../../domain/shop-review.js';
+import { integer, pgSchema, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // Describes migrations/vendor for typed queries; the SQL files define the schema.
 const vendor = pgSchema('vendor');
@@ -11,7 +13,30 @@ export const shops = vendor.table('shops', {
   name: text('name').notNull(),
   slug: text('slug').notNull(),
   description: text('description').notNull(),
-  status: text('status').notNull().default('pending'),
+  status: text('status', { enum: SHOP_STATUSES }).notNull().default('pending'),
+  rejectionReason: text('rejection_reason'),
+  version: integer('version').notNull().default(1),
+  submittedAt: timestamp('submitted_at', { withTimezone: true, precision: 3 }).notNull(),
   createdAt: instant('created_at').notNull(),
   updatedAt: instant('updated_at').notNull(),
 });
+
+/** Rows are only ever added. */
+export const shopReviews = vendor.table(
+  'shop_reviews',
+  {
+    shopId: uuid('shop_id')
+      .notNull()
+      .references(() => shops.id),
+    version: integer('version').notNull(),
+    reviewerId: uuid('reviewer_id').notNull(),
+    decision: text('decision', { enum: DECISIONS }).notNull(),
+    reason: text('reason'),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description').notNull(),
+    reviewedAt: instant('reviewed_at').notNull(),
+    requestId: text('request_id').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.shopId, table.version] })],
+);

@@ -11,8 +11,8 @@ import { tokenDigest } from '../domain/token.js';
 import type { User, UserRepository } from '../domain/user.js';
 import { adminRequired, userNotFound, userNotVerified } from './admin-errors.js';
 import { checkCurrentPassword, sessionEnded } from './current-password.js';
-import { notify } from './notify.js';
-import { isUuid } from './uuid.js';
+import { notify } from '../../../shared/email/notify.js';
+import { isUuid } from '../../../shared/text/uuid.js';
 
 type Input = {
   actor: User;

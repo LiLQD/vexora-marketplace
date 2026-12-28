@@ -5,7 +5,7 @@ import { newToken, tokenDigest } from '../domain/token.js';
 import { isValidEmail, type User, type UserRepository } from '../domain/user.js';
 import { checkCurrentPassword, sessionEnded } from './current-password.js';
 import { emailTaken } from './email-taken.js';
-import { notify } from './notify.js';
+import { notify } from '../../../shared/email/notify.js';
 import { deliverToken, EmailTokenFailure } from './request-email-token.js';
 
 type Input = { user: User; sessionSecret: string; newEmail: string; currentPassword: string };

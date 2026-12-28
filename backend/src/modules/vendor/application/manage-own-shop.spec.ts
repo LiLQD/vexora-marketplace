@@ -7,7 +7,8 @@ const details = { name: 'Lúa Mới', slug: 'lua-moi', description: 'Handmade ba
 const shop = {
   ...details,
   id: '3f1c9c1e-5d0f-4c57-9b1c-0a7d6a1f2b3c',
-  status: 'pending',
+  status: 'pending' as const,
+  rejectionReason: null,
   createdAt: new Date(),
   updatedAt: new Date(),
 };
@@ -90,6 +91,11 @@ it('explains conflicts and a missing shop', async () => {
     });
   }
   const missing = { kind: 'not_found', code: 'shop_not_found' };
+  update.mockResolvedValueOnce('shop_approved');
+  await expect(shops.update(OWNER, details, signal)).rejects.toMatchObject({
+    kind: 'conflict',
+    code: 'shop_approved',
+  });
   update.mockResolvedValueOnce('slug_taken').mockResolvedValueOnce('shop_not_found');
   await expect(shops.update(OWNER, details, signal)).rejects.toMatchObject({ code: 'slug_taken' });
   await expect(shops.update(OWNER, details, signal)).rejects.toMatchObject(missing);

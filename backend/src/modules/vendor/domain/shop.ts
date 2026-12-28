@@ -1,5 +1,8 @@
 import { plainTextProblem } from '../../../shared/text/plain-text.js';
 
+export const SHOP_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export type ShopStatus = (typeof SHOP_STATUSES)[number];
+
 export type ShopDetails = {
   name: string;
   /** The shop's part of its public web address. */
@@ -9,7 +12,9 @@ export type ShopDetails = {
 
 export type Shop = ShopDetails & {
   id: string;
-  status: string;
+  status: ShopStatus;
+  /** Null unless the shop is rejected. */
+  rejectionReason: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -30,14 +35,17 @@ function slugProblem(slug: string): string | undefined {
   return RESERVED.has(slug) ? 'is reserved' : undefined;
 }
 
-/** Removes surrounding whitespace from the texts. The slug must be exact. */
+/** Removes surrounding whitespace, and uses one kind of line break. */
+export const tidyText = (text: string): string => text.replaceAll('\r\n', '\n').trim();
+
+/** Tidies the texts. The slug must be exact. */
 export function cleanDetails<T extends Partial<ShopDetails>>(details: T): T {
   const { name, description } = details;
   return {
     ...details,
-    ...(name !== undefined && { name: name.trim() }),
+    ...(name !== undefined && { name: tidyText(name) }),
     ...(description !== undefined && {
-      description: description.replaceAll('\r\n', '\n').trim(),
+      description: tidyText(description),
     }),
   };
 }
@@ -69,10 +77,13 @@ export interface ShopRepository {
     signal: AbortSignal,
   ): Promise<Shop | 'shop_exists' | 'slug_taken'>;
   findByOwner(ownerId: string, signal: AbortSignal): Promise<Shop | undefined>;
-  /** Changes only the given details. */
+  /**
+   * Changes only the given details. A rejected shop waits for review again, and
+   * an approved one cannot be changed.
+   */
   update(
     ownerId: string,
     changes: Partial<ShopDetails>,
     signal: AbortSignal,
-  ): Promise<Shop | 'shop_not_found' | 'slug_taken'>;
+  ): Promise<Shop | 'shop_not_found' | 'shop_approved' | 'slug_taken'>;
 }

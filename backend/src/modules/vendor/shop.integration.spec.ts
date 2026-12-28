@@ -49,12 +49,13 @@ async function created(owner: string, slug: string) {
 const isShop = (outcome: unknown) => typeof outcome === 'object';
 
 describe('the vendor schema', () => {
-  it('has its own history and no foreign keys, and is required at startup', async () => {
+  it('has its own history and no foreign keys to other modules, and is required at startup', async () => {
     await migrateUp(container.getConnectionUri());
     const history = await admin.query('SELECT 1 FROM vendor.drizzle_migrations');
-    expect(history.rowCount).toBe(1);
+    expect(history.rowCount).toBe(2);
     const keys = await admin.query(
-      "SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'vendor'::regnamespace",
+      `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'vendor'::regnamespace
+       AND (SELECT relnamespace FROM pg_class WHERE oid = confrelid) <> connamespace`,
     );
     expect(keys.rowCount).toBe(0);
 
@@ -82,8 +83,8 @@ describe('the vendor schema', () => {
   ])('enforces %s for %j', async (constraint, change) => {
     const row = { ...details('checked'), ...change };
     const insert = admin.query(
-      `INSERT INTO vendor.shops (owner_id, name, slug, description, created_at, updated_at)
-       VALUES (gen_random_uuid(), $1, $2, $3, now(), now())`,
+      `INSERT INTO vendor.shops (owner_id, name, slug, description, submitted_at, created_at, updated_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, now(), now(), now())`,
       [row.name, row.slug, row.description],
     );
     await expect(insert).rejects.toThrow(`vendor_shops_${constraint}`);
@@ -147,8 +148,8 @@ describe('shops with PostgreSQL', () => {
     await blocker.connect();
     await blocker.query('BEGIN');
     await blocker.query(
-      `INSERT INTO vendor.shops (owner_id, name, slug, description, created_at, updated_at)
-       VALUES (gen_random_uuid(), 'x', 'blocked', 'x', now(), now())`,
+      `INSERT INTO vendor.shops (owner_id, name, slug, description, submitted_at, created_at, updated_at)
+       VALUES (gen_random_uuid(), 'x', 'blocked', 'x', now(), now(), now())`,
     );
     const owner = randomUUID();
     const waiting = shops.create(owner, details('blocked'), AbortSignal.timeout(200));

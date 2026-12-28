@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates, TLSSocket } from 'node:tls';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { SmtpClient } from '../../../../shared/email/smtp-client.js';
 import { SmtpMailer } from './smtp-mailer.js';
 
 const TOKEN = 'a-canonical-test-token';
@@ -116,14 +117,16 @@ const sender = (
   port: number,
   options: Partial<{ startTls: boolean; credentials: { user: string; pass: string } }> = {},
 ) =>
-  new SmtpMailer({
-    host: 'localhost',
-    port,
-    from: 'no-reply@example.com',
-    startTls: false,
-    credentials: undefined,
-    ...options,
-  });
+  new SmtpMailer(
+    new SmtpClient({
+      host: 'localhost',
+      port,
+      from: 'no-reply@example.com',
+      startTls: false,
+      credentials: undefined,
+      ...options,
+    }),
+  );
 
 describe('SmtpMailer', () => {
   it('delivers the token to one recipient', async () => {

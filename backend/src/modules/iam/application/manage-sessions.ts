@@ -2,7 +2,7 @@ import { AppError } from '../../../shared/errors/app-error.js';
 import type { SessionListRepository, SessionSummary } from '../domain/session-list.js';
 import { type TokenDigest, tokenDigest } from '../domain/token.js';
 import { sessionEnded } from './current-password.js';
-import { isUuid } from './uuid.js';
+import { isUuid } from '../../../shared/text/uuid.js';
 
 /** Lets users see and end their own sessions. `secret` belongs to the session that asks. */
 export class ManageSessions {
