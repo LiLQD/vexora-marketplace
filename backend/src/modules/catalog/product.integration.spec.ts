@@ -31,6 +31,11 @@ beforeAll(async () => {
   await migrateUp(url);
   app = await newApp(url);
   await app.init();
+  await admin.query(
+    `INSERT INTO catalog.categories (id, name, slug, created_at, updated_at)
+     VALUES ($1, 'Bags', 'bags', now(), now())`,
+    [CATEGORY],
+  );
   products = app.get(PostgresProductRepository, { strict: false });
 }, 90_000);
 afterAll(async () => {
@@ -41,16 +46,20 @@ afterAll(async () => {
 
 const soon = () => AbortSignal.timeout(5_000);
 const DETAILS = { name: 'Túi vải', description: 'Handmade.\nCotton.', price: vnd(150_000) };
+const CATEGORY = 'cccccccc-0000-4000-8000-000000000000';
 const UNKNOWN = '00000000-0000-4000-8000-000000000000';
-const create = (shopId: string, name = DETAILS.name) =>
-  products.create(shopId, { ...DETAILS, name }, soon());
+async function create(shopId: string, name = DETAILS.name) {
+  const created = await products.create(shopId, { ...DETAILS, name, categoryId: CATEGORY }, soon());
+  if (typeof created === 'string') throw new Error(created);
+  return created;
+}
 const names = (found: { name: string }[]) => found.map(({ name }) => name);
 
 describe('the catalog schema', () => {
   it('has its own history and no foreign keys to other modules, and is required at startup', async () => {
     await migrateUp(container.getConnectionUri());
     const history = await admin.query('SELECT 1 FROM catalog.drizzle_migrations');
-    expect(history.rowCount).toBe(2);
+    expect(history.rowCount).toBe(3);
     const keys = await admin.query(
       `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'catalog'::regnamespace
        AND (SELECT relnamespace FROM pg_class WHERE oid = confrelid) <> connamespace`,
@@ -99,7 +108,8 @@ describe('products with PostgreSQL', () => {
     });
     expect(await products.find(shop, created.id, soon())).toEqual(created);
     const price = vnd(1_000_000_000);
-    const updated = (await products.update(shop, created.id, { price }, soon()))!;
+    expect(await products.update(shop, created.id, { price }, soon())).toMatchObject({ price });
+    const updated = (await products.find(shop, created.id, soon()))!;
     expect(updated).toEqual({ ...created, price, updatedAt: updated.updatedAt });
     expect(updated.updatedAt.getTime()).toBeGreaterThan(created.updatedAt.getTime());
     const published = await products.update(shop, created.id, { status: 'published' }, soon());

@@ -6,11 +6,13 @@ import { ManageProducts } from './manage-products.js';
 const USER = '11111111-2222-4333-8444-abcdefabcdef';
 const SHOP = '3f1c9c1e-5d0f-4c57-9b1c-0a7d6a1f2b3c';
 const ID = 'aaaaaaaa-5d0f-4c57-9b1c-0a7d6a1f2b3c';
+const CATEGORY = 'cccccccc-5d0f-4c57-9b1c-0a7d6a1f2b3c';
 const details = { name: 'Túi vải', description: 'Handmade', price: vnd(150_000) };
 const product: Product = {
   ...details,
   id: ID,
   status: 'draft',
+  category: null,
   stock: { quantity: 10, reserved: 3 },
   createdAt: new Date('2026-12-28T01:02:03.456Z'),
   updatedAt: new Date(),
@@ -50,6 +52,8 @@ describe('creating and updating', () => {
     ['a price that is too high', { price: 1_000_000_001 }, 'price'],
     ['a fraction', { price: 1_000.5 }, 'price'],
     ['a negative price', { price: -5_000 }, 'price'],
+    ['an empty category', { categoryId: '' }, 'category_id'],
+    ['a category that is not an ID', { categoryId: 'bags' }, 'category_id'],
   ])('refuse %s', async (_name, input, field) => {
     const refusal = { code: 'validation_failed', fields: { [field]: expect.any(String) } };
     await expect(products.create(USER, { ...details, ...input }, signal)).rejects.toMatchObject(
@@ -63,6 +67,7 @@ describe('creating and updating', () => {
     [{ name: ` ${'🔑'.repeat(120)} ` }, { name: '🔑'.repeat(120) }],
     [{ description: 'Bags.\r\nHats. ' }, { description: 'Bags.\nHats.' }],
     [{ price: 1_000 }, { price: 1_000 }],
+    [{ categoryId: CATEGORY }, { categoryId: CATEGORY }],
     [{ price: 1_000_000_000 }, { price: 1_000_000_000 }],
   ])('accept %j', async (input, saved) => {
     await expect(products.create(USER, { ...details, ...input }, signal)).resolves.toBe(product);
@@ -161,6 +166,20 @@ describe('stock', () => {
     setQuantity.mockResolvedValue(undefined);
     await expect(set(5, 10)).rejects.toMatchObject(missing);
     await expect(set(5, 10, 'x')).rejects.toMatchObject(missing);
+  });
+});
+
+it('explains missing and unknown categories', async () => {
+  const unknown = { code: 'validation_failed', fields: { category_id: expect.any(String) } };
+  create.mockResolvedValue('category_not_found');
+  update.mockResolvedValue('category_not_found');
+  const input = { ...details, categoryId: CATEGORY };
+  await expect(products.create(USER, input, signal)).rejects.toMatchObject(unknown);
+  await expect(products.update(USER, ID, input, signal)).rejects.toMatchObject(unknown);
+  update.mockResolvedValue('category_required');
+  await expect(products.setStatus(USER, ID, 'published', signal)).rejects.toMatchObject({
+    kind: 'conflict',
+    code: 'category_required',
   });
 });
 

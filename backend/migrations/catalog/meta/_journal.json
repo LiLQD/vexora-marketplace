@@ -15,6 +15,13 @@
       "when": 2,
       "tag": "00002_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 3,
+      "tag": "00003_categories",
+      "breakpoints": true
     }
   ]
 }

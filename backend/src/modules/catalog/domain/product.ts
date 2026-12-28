@@ -1,6 +1,7 @@
 import type { Vnd } from '../../../shared/money/vnd.js';
 import type { Position } from '../../../shared/paging/page.js';
 import { plainTextProblem } from '../../../shared/text/plain-text.js';
+import type { Category } from './category.js';
 
 /** Only published products can become public. */
 export const PRODUCT_STATUSES = ['draft', 'published'] as const;
@@ -15,8 +16,13 @@ export type Stock = {
   reserved: number;
 };
 
+/** What a seller can change. A chosen category can be replaced, but not removed. */
+export type ProductChanges = Partial<ProductDetails & { categoryId: string }>;
+
 export type Product = ProductDetails & {
   id: string;
+  /** Null for drafts, and for products published before categories existed. */
+  category: Category | null;
   status: ProductStatus;
   stock: Stock;
   createdAt: Date;
@@ -50,7 +56,11 @@ export function quantityProblem(quantity: number | undefined): string | undefine
 
 /** Finds products only within the given shop. An aborted signal must leave no later effect. */
 export interface ProductRepository {
-  create(shopId: string, details: ProductDetails, signal: AbortSignal): Promise<Product>;
+  create(
+    shopId: string,
+    details: ProductDetails & { categoryId?: string },
+    signal: AbortSignal,
+  ): Promise<Product | 'category_not_found'>;
   /** The newest first, starting behind a position. */
   list(
     shopId: string,
@@ -59,13 +69,13 @@ export interface ProductRepository {
     signal: AbortSignal,
   ): Promise<ProductSummary[]>;
   find(shopId: string, productId: string, signal: AbortSignal): Promise<Product | undefined>;
-  /** Changes only what is given. */
+  /** Changes only what is given. Publishing needs a category. */
   update(
     shopId: string,
     productId: string,
-    changes: Partial<ProductDetails & { status: ProductStatus }>,
+    changes: ProductChanges & { status?: ProductStatus },
     signal: AbortSignal,
-  ): Promise<Product | undefined>;
+  ): Promise<Product | 'category_not_found' | 'category_required' | undefined>;
   /**
    * Sets the quantity if it is still the expected one, or already the new one: then
    * an earlier attempt succeeded. It cannot go below what is reserved.
