@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.14.0
+  version: 0.15.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1371,6 +1371,75 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/public/products:
+    get:
+      operationId: browseProducts
+      summary: Published products of open shops, the last published first
+      description: >-
+        Needs no login. A shop is open while it is approved and its owner has an
+        active account. At most twenty per page. Products of closed shops are left
+        out of a page after it is read, so a page can be short or even empty while
+        more follow. Continue until next_cursor is null. Publishing a product again
+        does not move it. The filters can be combined.
+      security: []
+      parameters:
+        - in: query
+          name: category
+          description: The slug of a category
+          schema: {type: string}
+        - in: query
+          name: shop
+          description: The slug of a shop
+          schema: {type: string}
+        - in: query
+          name: cursor
+          description: The next_cursor of the previous page, with the same filters
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [products, next_cursor]
+                properties:
+                  products:
+                    type: array
+                    maxItems: 20
+                    items: {$ref: '#/components/schemas/PublicProductSummary'}
+                  next_cursor: {type: [string, 'null'], description: Null on the last page}
+        '404': {$ref: '#/components/responses/FilterNotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/catalog/public/products/{id}:
+    get:
+      operationId: viewProduct
+      summary: One published product
+      description: >-
+        Needs no login. Drafts, products of closed shops, and unknown products
+        return the same 404.
+      security: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The product
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicProduct'}
+        '404': {$ref: '#/components/responses/PublicProductNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -1466,6 +1535,51 @@ components:
         quantity: {type: integer, minimum: 0, maximum: 1000000, description: What the seller has}
         reserved: {type: integer, minimum: 0, description: What waits in open orders}
         available: {type: integer, minimum: 0, description: The quantity that can still be sold}
+    PublicProductSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, price, category, shop, in_stock, published_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 120}
+        price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
+        category:
+          description: Null for some products published before categories existed
+          oneOf:
+            - {$ref: '#/components/schemas/Category'}
+            - {type: 'null'}
+        shop:
+          type: object
+          additionalProperties: false
+          required: [name, slug]
+          properties:
+            name: {type: string}
+            slug: {type: string}
+        in_stock: {type: boolean}
+        published_at: {type: string, format: date-time, description: When it was first published}
+    PublicProduct:
+      type: object
+      additionalProperties: false
+      required: [id, name, price, category, shop, in_stock, published_at, description]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 120}
+        price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
+        category:
+          description: Null for some products published before categories existed
+          oneOf:
+            - {$ref: '#/components/schemas/Category'}
+            - {type: 'null'}
+        shop:
+          type: object
+          additionalProperties: false
+          required: [name, slug]
+          properties:
+            name: {type: string}
+            slug: {type: string}
+        in_stock: {type: boolean}
+        published_at: {type: string, format: date-time, description: When it was first published}
+        description: {type: string, minLength: 1, maxLength: 5000}
     ProductSummary:
       type: object
       additionalProperties: false
@@ -1733,6 +1847,20 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     ShopStatusConflict:
       description: 'own_shop: another admin has to decide; shop_not_approved: only an approved shop can be suspended; shop_not_suspended: nothing to restore; or shop_changed: the owner changed the shop after it was read'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    PublicProductNotFound:
+      description: 'product_not_found: no product that the public can see'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    FilterNotFound:
+      description: 'category_not_found: no such category; or shop_not_found: no shop that the public can see'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
