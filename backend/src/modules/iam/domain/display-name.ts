@@ -1,4 +1,4 @@
-import { plainTextProblem } from './plain-text.js';
+import { plainTextProblem } from '../../../shared/text/plain-text.js';
 import type { User } from './user.js';
 
 /** Returns why a trimmed name is refused. An empty one is fine: it clears the name. */

@@ -4,19 +4,25 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client } from 'pg';
 import { driverError } from './database.errors.js';
 
-/** Applies pending IAM migrations. Each module owns its schema and history. */
+const MODULES = ['iam', 'vendor'];
+
+/** Applies pending migrations. Each module owns its schema and history, so their order is free. */
 export async function migrateUp(url: string): Promise<void> {
   const client = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
   client.on('error', () => undefined); // The running query also rejects.
+  let step = 'connection';
   try {
     await client.connect();
-    await migrate(drizzle({ client }), {
-      migrationsFolder: resolve(import.meta.dirname, '../../../migrations/iam'),
-      migrationsSchema: 'iam',
-      migrationsTable: 'drizzle_migrations',
-    });
+    for (const module of MODULES) {
+      step = `${module} migration`;
+      await migrate(drizzle({ client }), {
+        migrationsFolder: resolve(import.meta.dirname, '../../../migrations', module),
+        migrationsSchema: module,
+        migrationsTable: 'drizzle_migrations',
+      });
+    }
   } catch (error) {
-    throw new Error('IAM migration failed', { cause: driverError(error) });
+    throw new Error(`${step} failed`, { cause: driverError(error) });
   } finally {
     await client.end().catch(() => undefined);
   }

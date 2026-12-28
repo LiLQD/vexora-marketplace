@@ -1,0 +1,78 @@
+import { plainTextProblem } from '../../../shared/text/plain-text.js';
+
+export type ShopDetails = {
+  name: string;
+  /** The shop's part of its public web address. */
+  slug: string;
+  description: string;
+};
+
+export type Shop = ShopDetails & {
+  id: string;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// Names that could pass for the platform itself, or that its own pages may need.
+const RESERVED = new Set(
+  `about account admin api app assets auth blog cart catalog categories checkout contact help
+  iam legal login logout me new official orders payment payments privacy products register
+  search security seller sellers settings shop shops static status support system terms users
+  vendor vendors vexora www`.split(/\s+/),
+);
+
+function slugProblem(slug: string): string | undefined {
+  if (slug === '') return 'is required';
+  if (slug.length < 3 || slug.length > 50) return 'must contain 3 to 50 characters';
+  if (!SLUG.test(slug)) return 'must contain only lowercase letters, digits, and single hyphens';
+  return RESERVED.has(slug) ? 'is reserved' : undefined;
+}
+
+/** Removes surrounding whitespace from the texts. The slug must be exact. */
+export function cleanDetails<T extends Partial<ShopDetails>>(details: T): T {
+  const { name, description } = details;
+  return {
+    ...details,
+    ...(name !== undefined && { name: name.trim() }),
+    ...(description !== undefined && {
+      description: description.replaceAll('\r\n', '\n').trim(),
+    }),
+  };
+}
+
+/** Returns why fields are refused. Fields that are not given are not checked. */
+export function detailProblems({
+  name,
+  slug,
+  description,
+}: Partial<ShopDetails>): Record<string, string> {
+  const problems = {
+    name: name === '' ? 'is required' : plainTextProblem(name ?? '', 50),
+    slug: slug === undefined ? undefined : slugProblem(slug),
+    description:
+      description === ''
+        ? 'is required'
+        : plainTextProblem(description ?? '', 500, { lineBreaks: true }),
+  };
+  return Object.fromEntries(
+    Object.entries(problems).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+}
+
+/** A user owns at most one shop, and no two shops share a slug. An aborted signal must leave no later effect. */
+export interface ShopRepository {
+  create(
+    ownerId: string,
+    details: ShopDetails,
+    signal: AbortSignal,
+  ): Promise<Shop | 'shop_exists' | 'slug_taken'>;
+  findByOwner(ownerId: string, signal: AbortSignal): Promise<Shop | undefined>;
+  /** Changes only the given details. */
+  update(
+    ownerId: string,
+    changes: Partial<ShopDetails>,
+    signal: AbortSignal,
+  ): Promise<Shop | 'shop_not_found' | 'slug_taken'>;
+}

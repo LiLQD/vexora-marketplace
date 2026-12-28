@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.8.0
+  version: 0.9.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -747,6 +747,105 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/vendor/shop:
+    post:
+      operationId: applyForShop
+      summary: Apply to open a shop
+      description: >-
+        The shop waits for review as `pending`. A user can have one shop. The slug
+        is the shop's part of its web address: 3 to 50 lowercase ASCII letters,
+        digits, and single hyphens, unique, and not a reserved word such as
+        `admin`. The name holds at most 50 Unicode characters and the description
+        500; both are trimmed, and only the description may contain line breaks.
+        Requests that a browser sends for another origin are refused. Ten
+        applications/minute/peer IP. Maximum body 8192 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, slug, description]
+              properties:
+                name: {type: string, example: Lúa Mới}
+                slug: {type: string, example: lua-moi}
+                description: {type: string, example: Handmade bags from Da Nang}
+      responses:
+        '201':
+          description: Application saved
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Shop'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/ShopConflict'}
+        '413': {$ref: '#/components/responses/StatusTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    get:
+      operationId: getOwnShop
+      summary: The logged-in user's shop
+      security: [{session: []}]
+      responses:
+        '200':
+          description: The shop
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Shop'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/ShopNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    patch:
+      operationId: updateOwnShop
+      summary: Correct the shop while it waits for review
+      description: >-
+        Changes only the given fields, at least one, with the rules of the
+        application. A slug that is given up becomes free. Requests that a browser
+        sends for another origin are refused. Twenty updates/minute/peer IP.
+        Maximum body 8192 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {type: string, example: Lúa Mới}
+                slug: {type: string, example: lua-moi}
+                description: {type: string, example: Handmade bags from Da Nang}
+      responses:
+        '200':
+          description: The updated shop
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Shop'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/ShopNotFound'}
+        '409': {$ref: '#/components/responses/SlugTaken'}
+        '413': {$ref: '#/components/responses/StatusTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -784,6 +883,18 @@ components:
         expires_at: {type: string, format: date-time, description: The absolute limit; seven days without use end it sooner}
         user_agent: {type: [string, 'null'], minLength: 1, maxLength: 255, description: Sent by the client when the session was opened; unverified text that must be escaped}
         current: {type: boolean, description: Whether this session made the request}
+    Shop:
+      type: object
+      additionalProperties: false
+      required: [id, name, slug, description, status, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 50}
+        slug: {type: string, minLength: 3, maxLength: 50, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+        description: {type: string, minLength: 1, maxLength: 500}
+        status: {type: string, enum: [pending]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     Error:
       type: object
       required: [error]
@@ -981,6 +1092,27 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     StatusTooLarge:
       description: 'body_too_large: exceeds 8192 bytes'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ShopNotFound:
+      description: 'shop_not_found: the user does not have a shop'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ShopConflict:
+      description: 'shop_exists: the user already has a shop; or slug_taken: another shop uses this slug'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    SlugTaken:
+      description: 'slug_taken: another shop uses this slug'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

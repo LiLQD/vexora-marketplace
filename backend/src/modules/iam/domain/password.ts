@@ -1,4 +1,4 @@
-import { codePoints } from './code-points.js';
+import { codePoints } from '../../../shared/text/code-points.js';
 import { COMMON_PASSWORDS } from './common-passwords.js';
 
 export interface PasswordHasher {
