@@ -1,5 +1,5 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import {
   driverError,
@@ -7,18 +7,28 @@ import {
 } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
 import { AppError } from '../../../../shared/errors/app-error.js';
-import type { User, UserRepository } from '../../domain/user.js';
+import type { ProfileRepository } from '../../domain/display-name.js';
+import type { Account, User, UserRepository } from '../../domain/user.js';
 import { users } from './schema.js';
+
+const UNAVAILABLE = 'Accounts are temporarily unavailable';
 
 /** Every column of a User; never the password hash. */
 export const publicUser = {
   id: users.id,
   email: users.email,
+  displayName: users.displayName,
   status: users.status,
   createdAt: users.createdAt,
 };
 
-export class PostgresUserRepository implements UserRepository, OnModuleInit {
+/** The unique constraint decides who gets an address, whatever was checked before. */
+export function isEmailTaken(error: unknown): boolean {
+  const cause = driverError(error);
+  return cause instanceof DatabaseError && cause.constraint === 'iam_users_email_key';
+}
+
+export class PostgresUserRepository implements UserRepository, ProfileRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
 
   /** Stops startup when migrations have not been applied. */
@@ -36,27 +46,53 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
       const [user] = await this.database.orm.insert(users).values({ email }).returning(publicUser);
       return user!;
     } catch (error) {
-      const cause = driverError(error);
-      if (cause instanceof DatabaseError && cause.constraint === 'iam_users_email_key') {
+      if (isEmailTaken(error)) {
         const message = 'An account with this email already exists';
-        throw new AppError('conflict', 'email_exists', message, { cause });
+        throw new AppError('conflict', 'email_exists', message, { cause: driverError(error) });
       }
       const message = 'Registration is temporarily unavailable';
       throw translateDatabaseError(error, 'insert IAM user', message);
     }
   }
 
-  async findByEmail(email: string, signal: AbortSignal) {
+  async findByEmail(email: string, signal: AbortSignal): Promise<Account | undefined> {
+    return this.find(eq(users.email, email), signal);
+  }
+
+  async findById(id: string, signal: AbortSignal): Promise<Account | undefined> {
+    return this.find(eq(users.id, id), signal);
+  }
+
+  async setDisplayName(
+    userId: string,
+    displayName: string | null,
+    signal: AbortSignal,
+  ): Promise<User | undefined> {
+    try {
+      const [user] = await this.database.transaction(signal, (tx) =>
+        tx
+          .update(users)
+          .set({ displayName, updatedAt: sql`clock_timestamp()` })
+          .where(and(eq(users.id, userId), eq(users.status, 'active')))
+          .returning(publicUser),
+      );
+      return user;
+    } catch (error) {
+      throw translateDatabaseError(error, 'set display name', UNAVAILABLE);
+    }
+  }
+
+  private async find(condition: SQL, signal: AbortSignal): Promise<Account | undefined> {
     try {
       const [found] = await this.database.transaction(signal, (tx) =>
         tx
           .select({ user: publicUser, passwordHash: users.passwordHash })
           .from(users)
-          .where(eq(users.email, email)),
+          .where(condition),
       );
       return found;
     } catch (error) {
-      throw translateDatabaseError(error, 'find IAM user', 'Accounts are temporarily unavailable');
+      throw translateDatabaseError(error, 'find IAM user', UNAVAILABLE);
     }
   }
 }

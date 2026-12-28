@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.4.0
+  version: 0.5.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -60,10 +60,11 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [id, email, status, created_at]
+                required: [id, email, display_name, status, created_at]
                 properties:
                   id: {type: string, format: uuid}
                   email: {type: string, format: email}
+                  display_name: {type: 'null'}
                   status: {type: string, const: pending_verification}
                   created_at: {type: string, format: date-time, description: UTC timestamp}
         '400': {$ref: '#/components/responses/InvalidJSON'}
@@ -257,16 +258,148 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    patch:
+      operationId: updateProfile
+      summary: Set or clear the display name
+      description: >-
+        Surrounding whitespace is removed, and an empty name clears it. At most 50
+        Unicode characters, without control characters. Names are not unique.
+        Requests that a browser sends for another origin are refused. Twenty
+        updates/minute/peer IP. Maximum body 1024 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [display_name]
+              properties:
+                display_name: {type: string, example: Buyer One}
+      responses:
+        '200':
+          description: The updated user
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/iam/me/email-changes:
+    post:
+      operationId: requestEmailChange
+      summary: Send a confirmation token to a new email address
+      description: >-
+        Needs the current password. The account keeps its email until the token is
+        confirmed; the current address is told about the request. Tokens follow the
+        email verification rules: 30 minutes, single use, stored hashed, replaced
+        by a newer one. A second request within 60 seconds returns 429, unless
+        delivery failed. An address that is already registered returns 409, as at
+        registration. Per process: 10 requests/minute/peer IP, 5 emails/hour/user
+        and per new address, and five wrong current passwords per 15 minutes per
+        user, shared with password changes. Requests that a browser sends for
+        another origin are refused. Maximum body 4096 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [new_email, current_password]
+              properties:
+                new_email:
+                  type: string
+                  description: Same rules as at registration; must differ from the current email.
+                  example: new-address@example.com
+                current_password: {type: string, format: password, writeOnly: true, example: a sufficiently long passphrase}
+      responses:
+        '202':
+          description: The mail server accepted the message; does not guarantee that it arrives
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string, const: A confirmation email was sent to the new address}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/EmailExists'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/InvalidPasswordChange'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/EmailChangeUnavailable'}
+  /api/v1/iam/me/email-changes/confirm:
+    post:
+      operationId: confirmEmailChange
+      summary: Use a token to move the account to the new email address
+      description: >-
+        Needs a session of the user who asked, so the token alone is useless.
+        Ends every session of the user, cancels a pending password reset, and sets
+        a cookie for one new session, all in one transaction. The previous address
+        is then notified; a failed notification does not undo the change. Invalid,
+        expired, used, failed, cancelled, and replaced tokens get the same error.
+        If someone registered the address meanwhile, 409 is returned and the token
+        stays usable. Requests that a browser sends for another origin are refused.
+        Twenty attempts/minute/peer IP. Maximum body 1024 bytes.
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{43}$'}
+      responses:
+        '200':
+          description: The user with the new email
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+            Set-Cookie:
+              description: '__Host-session for the new session'
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/EmailExists'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/InvalidEmailChangeToken'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
   /api/v1/iam/me/password:
     put:
       operationId: changePassword
       summary: Change the password and replace every session
       description: >-
         Needs the current password. Ends every session of the user, cancels a
-        pending reset, and sets a cookie for one new session, all in one
-        transaction. The user is then notified by email; a failed notification
+        pending reset or email change, and sets a cookie for one new session, all
+        in one transaction. The user is then notified by email; a failed notification
         does not undo the change. Ten attempts/minute/peer IP, and five wrong
-        current passwords per 15 minutes per user. Requests that a browser sends
+        current passwords per 15 minutes per user, shared with email changes. Requests that a browser sends
         for another origin are refused. Maximum body 4096 bytes.
       security: [{session: []}]
       requestBody:
@@ -349,7 +482,7 @@ paths:
       operationId: confirmPasswordReset
       summary: Use a reset token to set a new password and end every session
       description: >-
-        Does not log in. Only one concurrent confirmation can succeed. Invalid,
+        Does not log in. Cancels a pending email change. Only one concurrent confirmation can succeed. Invalid,
         expired, used, failed, and replaced tokens get the same error. A refused
         password does not use up the token. The user is then notified by email.
         Earlier wrong login guesses from this peer IP for this account are
@@ -405,10 +538,11 @@ components:
   schemas:
     User:
       type: object
-      required: [id, email, status, created_at]
+      required: [id, email, display_name, status, created_at]
       properties:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
+        display_name: {type: [string, 'null'], minLength: 1, maxLength: 50, description: Null until the user chooses one}
         status: {type: string, enum: [pending_verification, active]}
         created_at: {type: string, format: date-time, description: UTC timestamp}
     Error:
@@ -510,6 +644,21 @@ components:
       description: 'validation_failed: field errors; or incorrect_password: the current password is wrong'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    InvalidEmailChangeToken:
+      description: 'invalid_email_change_token: invalid, expired, used, failed, cancelled, or replaced token'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    EmailChangeUnavailable:
+      description: 'email_unavailable: the token could not be sent; database_unavailable; or password_busy: retry later'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}

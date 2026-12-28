@@ -1,11 +1,12 @@
 import { isIP } from 'node:net';
 import { createTransport } from 'nodemailer';
 import type { Config } from '../../../../shared/config/config.js';
+import type { EmailChangeMessages } from '../../domain/email-change.js';
 import type { PasswordChangeNotifier } from '../../domain/password-change.js';
 
 const TIMEOUT_MS = 2_000;
 
-export class SmtpMailer implements PasswordChangeNotifier {
+export class SmtpMailer implements PasswordChangeNotifier, EmailChangeMessages {
   private readonly transport;
 
   constructor(private readonly config: Config['smtp']) {
@@ -70,6 +71,42 @@ export class SmtpMailer implements PasswordChangeNotifier {
       'POST /api/v1/iam/password-resets',
     ];
     await this.send(email, 'Your Vexora password was changed', lines, signal);
+  }
+
+  async sendEmailChange(newEmail: string, token: string, signal: AbortSignal): Promise<void> {
+    const lines = [
+      'Your email change token (valid for 30 minutes):',
+      token,
+      '',
+      'While logged in, submit it as the token field in:',
+      'POST /api/v1/iam/me/email-changes/confirm',
+      '',
+      'Only the most recently requested token is valid.',
+      'If you did not ask for this, ignore this email.',
+    ];
+    await this.send(newEmail, 'Confirm your new Vexora email', lines, signal);
+  }
+
+  async emailChangeRequested(currentEmail: string, signal: AbortSignal): Promise<void> {
+    const lines = [
+      'Someone with your password asked to move your Vexora account',
+      'to another email address. It has not moved yet.',
+      '',
+      'If this was not you, reset your password now, which cancels it:',
+      'POST /api/v1/iam/password-resets',
+    ];
+    await this.send(currentEmail, 'Vexora email change requested', lines, signal);
+  }
+
+  async emailChanged(previousEmail: string, signal: AbortSignal): Promise<void> {
+    const lines = [
+      'Your Vexora account now uses another email address.',
+      'This address can no longer log in or reset the password.',
+      'All earlier sessions were logged out.',
+      '',
+      'If this was not you, contact Vexora support.',
+    ];
+    await this.send(previousEmail, 'Your Vexora email was changed', lines, signal);
   }
 
   private async send(email: string, subject: string, lines: string[], signal: AbortSignal) {

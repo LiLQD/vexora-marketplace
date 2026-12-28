@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, and password recovery are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, and profile and email changes are available through HTTP with PostgreSQL persistence and local Mailpit delivery.
 
 ## Prerequisites
 
@@ -87,6 +87,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Email verification with curl and Mailpit](docs/email-verification.md)
 - [Login and sessions](docs/sessions.md)
 - [Password change and recovery](docs/passwords.md)
+- [Profile and email changes](docs/profile.md)
 - [OpenAPI contract](docs/openapi.yaml)
 
 ## Architecture decisions
@@ -100,6 +101,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Choose the password when verifying the email](docs/adr/007-password-at-verification.md)
 - [Opaque sessions in PostgreSQL](docs/adr/008-sessions.md)
 - [Password change and recovery](docs/adr/009-password-change-and-recovery.md)
+- [Email changes](docs/adr/010-email-changes.md)
 
 ## Evolution log
 
@@ -111,3 +113,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Password at verification: only the mailbox owner can choose an account's password.
 - IAM sessions: login, logout, and current user with revocable opaque sessions and a reusable route guard.
 - IAM passwords: change and email recovery that end every earlier session, safe against simultaneous logins.
+- IAM profile: display name, and email changes that prove access to the new mailbox and cannot be raced.

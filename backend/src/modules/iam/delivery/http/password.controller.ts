@@ -1,7 +1,6 @@
 import { Controller, HttpCode, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { PinoLogger } from 'nestjs-pino';
-import { AppError } from '../../../../shared/errors/app-error.js';
 import { readJsonBody } from '../../../../shared/http/json-body.js';
 import { RateLimiter } from '../../../../shared/http/rate-limiter.js';
 import { ChangePassword } from '../../application/change-password.js';
@@ -10,6 +9,7 @@ import { RequestPasswordReset } from '../../application/request-email-token.js';
 import type { User } from '../../domain/user.js';
 import { EmailTokenRequests } from './email-token-requests.js';
 import { LoginAttempts } from './login-attempts.js';
+import { PasswordGuesses } from './password-guesses.js';
 import { readSessionCookie, setSessionCookie } from './session-cookie.js';
 import { CurrentUser, SessionGuard } from './session.guard.js';
 
@@ -21,14 +21,13 @@ export class PasswordController {
   private readonly resetRequests: EmailTokenRequests;
   private readonly confirmationsByIp = new RateLimiter(20, 60_000);
   private readonly changesByIp = new RateLimiter(10, 60_000);
-  // Someone using a stolen session must not be able to guess the password.
-  private readonly guessesByUser = new RateLimiter(5, 15 * 60_000);
 
   constructor(
     requestReset: RequestPasswordReset,
     private readonly confirmReset: ConfirmPasswordReset,
     private readonly changePassword: ChangePassword,
     private readonly loginAttempts: LoginAttempts,
+    private readonly guesses: PasswordGuesses,
     private readonly logger: PinoLogger,
   ) {
     this.resetRequests = new EmailTokenRequests(requestReset, logger, {
@@ -87,16 +86,9 @@ export class PasswordController {
       currentPassword: input.current_password ?? '',
       newPassword: input.new_password ?? '',
     };
-    this.guessesByUser.enforce(user.id, THROTTLED);
-    const { secret, notified } = await this.changePassword
-      .execute(change, AbortSignal.timeout(TIME_LIMIT_MS))
-      .catch((error: unknown) => {
-        // Counted up front to bound parallel guesses, but only a wrong password is a guess.
-        const wrong = error instanceof AppError && error.code === 'incorrect_password';
-        if (!wrong) this.guessesByUser.undo(user.id);
-        throw error;
-      });
-    this.guessesByUser.reset(user.id);
+    const { secret, notified } = await this.guesses.limit(user.id, () =>
+      this.changePassword.execute(change, AbortSignal.timeout(TIME_LIMIT_MS)),
+    );
     this.report(notified);
     setSessionCookie(response, secret);
   }

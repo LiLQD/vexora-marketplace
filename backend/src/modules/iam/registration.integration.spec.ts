@@ -24,6 +24,8 @@ let admin: Pool;
 beforeAll(async () => {
   container = await new PostgreSqlContainer('postgres:18.1').start();
   admin = new Pool({ connectionString: container.getConnectionUri() });
+  // end() resolves before its sockets close, so stopping the container can still fail them.
+  admin.on('error', () => undefined);
   admin.on('error', () => undefined); // The last test stops the server.
 }, 90_000);
 afterAll(async () => {
@@ -61,7 +63,7 @@ describe('registration with PostgreSQL', () => {
     await migrateUp(container.getConnectionUri());
     const kept = await admin.query("SELECT 1 FROM iam.users WHERE email = 'kept@example.com'");
     expect(kept.rowCount).toBe(1);
-    expect((await admin.query('SELECT 1 FROM iam.drizzle_migrations')).rowCount).toBe(5);
+    expect((await admin.query('SELECT 1 FROM iam.drizzle_migrations')).rowCount).toBe(7);
   });
 
   it('drops passwords chosen before verification when upgrading', async () => {
@@ -124,6 +126,7 @@ describe('registration with PostgreSQL', () => {
         email_verified_at: null,
         created_at: new Date(user.created_at),
         password_hash: null,
+        display_name: null,
       }),
     ]);
 

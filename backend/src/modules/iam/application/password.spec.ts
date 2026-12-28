@@ -12,8 +12,14 @@ import { ConfirmPasswordReset } from './confirm-password-reset.js';
 
 const CURRENT = 'the current passphrase';
 const NEXT = '  a unique new passphrase  ';
-const user = { id: 'id', email: 'buyer@example.com', status: 'active', createdAt: new Date() };
-const findByEmail = vi.fn<UserRepository['findByEmail']>();
+const user = {
+  id: 'id',
+  email: 'buyer@example.com',
+  displayName: null,
+  status: 'active',
+  createdAt: new Date(),
+};
+const findById = vi.fn<UserRepository['findById']>();
 const hash = vi.fn<PasswordHasher['hash']>();
 const verify = vi.fn<PasswordHasher['verify']>();
 const change = vi.fn<PasswordChangeRepository['change']>();
@@ -23,7 +29,7 @@ const passwordChanged = vi.fn<PasswordChangeNotifier['passwordChanged']>();
 const { signal } = new AbortController();
 
 beforeEach(() => {
-  findByEmail.mockReset().mockResolvedValue({ user, passwordHash: 'old-hash' });
+  findById.mockReset().mockResolvedValue({ user, passwordHash: 'old-hash' });
   hash.mockReset().mockResolvedValue('new-hash');
   verify.mockReset().mockResolvedValue(true);
   change.mockReset().mockResolvedValue(true);
@@ -34,7 +40,7 @@ beforeEach(() => {
 
 describe('ChangePassword', () => {
   const useCase = new ChangePassword(
-    { create: vi.fn(), findByEmail },
+    { create: vi.fn(), findByEmail: vi.fn(), findById },
     { hash, verify },
     { change },
     { passwordChanged },

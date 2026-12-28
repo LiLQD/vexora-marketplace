@@ -1,6 +1,6 @@
 # Contract tests
 
-These tests check the running HTTP API from the outside and import no backend code. They verified that the NestJS port matched the original Go backend. Every JSON response to a documented POST operation is also validated against [`docs/openapi.yaml`](../docs/openapi.yaml). See [ADR 006](../docs/adr/006-nestjs-and-drizzle.md) for the background.
+These tests check the running HTTP API from the outside and import no backend code. They verified that the NestJS port matched the original Go backend. Every JSON response to a documented POST, PUT, or PATCH operation is also validated against [`docs/openapi.yaml`](../docs/openapi.yaml). See [ADR 006](../docs/adr/006-nestjs-and-drizzle.md) for the background.
 
 Requires Linux, Docker, Node.js 26, and pnpm. From the repository root:
 

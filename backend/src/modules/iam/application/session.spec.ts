@@ -7,7 +7,13 @@ import { AuthenticateSession } from './authenticate-session.js';
 import { LogIn } from './log-in.js';
 import { LogOut } from './log-out.js';
 
-const user = { id: 'id', email: 'buyer@example.com', status: 'active', createdAt: new Date() };
+const user = {
+  id: 'id',
+  email: 'buyer@example.com',
+  displayName: null,
+  status: 'active',
+  createdAt: new Date(),
+};
 const findByEmail = vi.fn<UserRepository['findByEmail']>();
 const verify = vi.fn<PasswordHasher['verify']>();
 const create = vi.fn<SessionRepository['create']>();
@@ -25,7 +31,8 @@ beforeEach(() => {
 });
 
 describe('LogIn', () => {
-  const logIn = new LogIn({ create: vi.fn(), findByEmail }, { hash: vi.fn(), verify }, sessions);
+  const users = { create: vi.fn(), findByEmail, findById: vi.fn() };
+  const logIn = new LogIn(users, { hash: vi.fn(), verify }, sessions);
   const execute = (email = user.email) => logIn.execute(email, 'the password', signal);
 
   it('returns a new secret and stores only its digest', async () => {
@@ -34,7 +41,13 @@ describe('LogIn', () => {
     expect(verify).toHaveBeenCalledExactlyOnceWith('the password', 'encoded-hash');
     const digest = tokenDigest(first.secret);
     expect(create).toHaveBeenCalledExactlyOnceWith(
-      { userId: user.id, digest, checkedHash: 'encoded-hash', replaced: undefined },
+      {
+        userId: user.id,
+        digest,
+        checkedEmail: user.email,
+        checkedHash: 'encoded-hash',
+        replaced: undefined,
+      },
       signal,
     );
     expect((await execute()).secret).not.toBe(first.secret);
@@ -70,7 +83,7 @@ describe('LogIn', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('refuses an account whose status or password changed meanwhile', async () => {
+  it('refuses an account whose status, email, or password changed meanwhile', async () => {
     create.mockResolvedValue(false);
     await expect(execute()).rejects.toMatchObject({ code: 'invalid_credentials' });
   });

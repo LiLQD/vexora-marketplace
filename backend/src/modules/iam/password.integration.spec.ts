@@ -26,6 +26,8 @@ beforeAll(async () => {
   container = await new PostgreSqlContainer('postgres:18.1').start();
   const url = container.getConnectionUri();
   admin = new Pool({ connectionString: url });
+  // end() resolves before its sockets close, so stopping the container can still fail them.
+  admin.on('error', () => undefined);
   await migrateUp(url);
   const logger = createLogger('info', { write: () => undefined });
   app = await createApp(AppModule.forRoot(loadConfig({ DATABASE_URL: url }), logger), logger);
@@ -51,7 +53,11 @@ async function activeUser(email: string): Promise<string> {
 }
 async function logIn(userId: string, checkedHash = 'old'): Promise<TokenDigest | undefined> {
   const { digest } = newToken();
-  return (await sessions.create({ userId, digest, checkedHash }, soon())) ? digest : undefined;
+  const checkedEmail = (await admin.query('SELECT email FROM iam.users WHERE id = $1', [userId]))
+    .rows[0].email as string;
+  return (await sessions.create({ userId, digest, checkedEmail, checkedHash }, soon()))
+    ? digest
+    : undefined;
 }
 async function reserve(email: string): Promise<TokenDigest | undefined> {
   const { digest } = newToken();

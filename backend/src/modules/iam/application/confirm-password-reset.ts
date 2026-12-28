@@ -3,7 +3,7 @@ import { type PasswordHasher, passwordProblem } from '../domain/password.js';
 import type { PasswordChangeNotifier } from '../domain/password-change.js';
 import type { PasswordResetRepository } from '../domain/password-reset.js';
 import { tokenDigest } from '../domain/token.js';
-import { notifyPasswordChange } from './notify-password-change.js';
+import { notify } from './notify.js';
 
 export class ConfirmPasswordReset {
   constructor(
@@ -30,7 +30,8 @@ export class ConfirmPasswordReset {
     const passwordHash = await this.passwords.hash(password);
     const email = await this.resets.confirm(digest, passwordHash, signal);
     if (email === undefined) throw invalidToken();
-    return { email, notified: await notifyPasswordChange(this.notifier, email) };
+    const notified = await notify((limit) => this.notifier.passwordChanged(email, limit));
+    return { email, notified };
   }
 }
 

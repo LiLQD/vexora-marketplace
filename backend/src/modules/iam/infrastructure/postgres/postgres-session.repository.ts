@@ -36,6 +36,30 @@ export async function insertSession(
   });
 }
 
+/**
+ * Locks an active account and then the session, so changes take turns. Returns
+ * undefined unless the session is live and belongs to the account.
+ */
+export async function lockAccount(
+  tx: Transaction,
+  userId: string,
+  session: TokenDigest,
+): Promise<{ email: string; passwordHash: string | null } | undefined> {
+  const [user] = await tx
+    .select({ email: users.email, status: users.status, passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for('update');
+  if (user?.status !== 'active') return undefined;
+  // Locked, so a logout either comes first and is seen here, or finds the session gone.
+  const live = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(isLive(session), eq(sessions.userId, userId)))
+    .for('update');
+  return live.length === 1 ? user : undefined;
+}
+
 export class PostgresSessionRepository implements SessionRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
 
@@ -50,16 +74,17 @@ export class PostgresSessionRepository implements SessionRepository, OnModuleIni
   }
 
   async create(session: NewSession, signal: AbortSignal): Promise<boolean> {
-    const { userId, digest, checkedHash, replaced } = session;
+    const { userId, digest, checkedEmail, checkedHash, replaced } = session;
     return this.translated('create session', () =>
       this.database.transaction(signal, async (tx) => {
-        // Locking the user makes logins and password changes take turns.
+        // Locking the user makes logins and account changes take turns.
         const [user] = await tx
-          .select({ status: users.status, passwordHash: users.passwordHash })
+          .select({ email: users.email, status: users.status, passwordHash: users.passwordHash })
           .from(users)
           .where(eq(users.id, userId))
           .for('update');
         if (user?.status !== 'active' || user.passwordHash !== checkedHash) return false;
+        if (user.email !== checkedEmail) return false;
         await tx
           .delete(sessions)
           .where(

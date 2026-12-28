@@ -8,6 +8,7 @@ const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 export const users = iam.table('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   email: text('email').notNull(),
+  displayName: text('display_name'),
   /** Null until the email is verified. */
   passwordHash: text('password_hash'),
   status: text('status').notNull().default('pending_verification'),
@@ -31,6 +32,11 @@ const emailTokenColumns = () => ({
 export const emailVerifications = iam.table('email_verifications', emailTokenColumns());
 export const passwordResets = iam.table('password_resets', emailTokenColumns());
 export type EmailTokenTable = typeof emailVerifications | typeof passwordResets;
+
+export const emailChanges = iam.table('email_changes', {
+  ...emailTokenColumns(),
+  newEmail: text('new_email').notNull(),
+});
 
 export const sessions = iam.table('sessions', {
   id: uuid('id').primaryKey().defaultRandom(),

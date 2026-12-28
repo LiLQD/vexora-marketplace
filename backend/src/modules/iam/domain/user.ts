@@ -2,17 +2,19 @@ export type User = {
   id: string;
   /** Canonical: trimmed and lowercase. */
   email: string;
+  /** Null until the user chooses one. */
+  displayName: string | null;
   status: string;
   createdAt: Date;
 };
 
+/** The hash is null until the email is verified. */
+export type Account = { user: User; passwordHash: string | null };
+
 export interface UserRepository {
   create(email: string): Promise<User>;
-  /** The hash is null until the email is verified. */
-  findByEmail(
-    email: string,
-    signal: AbortSignal,
-  ): Promise<{ user: User; passwordHash: string | null } | undefined>;
+  findByEmail(email: string, signal: AbortSignal): Promise<Account | undefined>;
+  findById(id: string, signal: AbortSignal): Promise<Account | undefined>;
 }
 
 export function normalizeEmail(email: string): string {

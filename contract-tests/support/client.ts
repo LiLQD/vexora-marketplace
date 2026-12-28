@@ -48,13 +48,16 @@ export class Client {
 
   /** Sends JSON to a documented operation and checks the reply against the OpenAPI document. */
   post(path: string, body: unknown, options: SendOptions = {}): Promise<Reply> {
-    return this.#sendJson('POST', path, body, options);
+    return this.json('POST', path, body, options);
   }
   put(path: string, body: unknown, options: SendOptions = {}): Promise<Reply> {
-    return this.#sendJson('PUT', path, body, options);
+    return this.json('PUT', path, body, options);
+  }
+  patch(path: string, body: unknown, options: SendOptions = {}): Promise<Reply> {
+    return this.json('PATCH', path, body, options);
   }
 
-  async #sendJson(method: string, path: string, body: unknown, options: SendOptions): Promise<Reply> {
+  async json(method: string, path: string, body: unknown, options: SendOptions = {}): Promise<Reply> {
     const raw = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     const headers = { 'Content-Type': 'application/json', ...options.headers };
     const reply = await this.send(path, { ...options, method, body: raw, headers });
