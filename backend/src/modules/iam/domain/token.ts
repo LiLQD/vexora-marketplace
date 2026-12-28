@@ -5,7 +5,7 @@ export type TokenDigest = Buffer;
 
 const digestOf = (token: string): TokenDigest => createHash('sha256').update(token).digest();
 
-/** A secret of 32 random bytes, used for email verification and sessions. */
+/** A secret of 32 random bytes, used for emailed tokens and sessions. */
 export function newToken(): { token: string; digest: TokenDigest } {
   const token = randomBytes(32).toString('base64url');
   return { token, digest: digestOf(token) };

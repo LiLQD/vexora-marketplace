@@ -41,6 +41,7 @@ export class RequestEmailToken {
 }
 
 export class RequestVerification extends RequestEmailToken {}
+export class RequestPasswordReset extends RequestEmailToken {}
 
 async function succeeds(work: () => Promise<void>): Promise<boolean> {
   try {

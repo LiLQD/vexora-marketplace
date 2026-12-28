@@ -138,6 +138,17 @@ describe('SmtpMailer', () => {
     expect(session.message).toContain('POST /api/v1/iam/email-verifications/confirm');
   });
 
+  it('sends reset tokens and change notices', async () => {
+    const reset = await smtpServer();
+    await sender(reset.port).sendPasswordReset('buyer@example.com', TOKEN, never);
+    expect(reset.session.message).toContain('Subject: Reset your Vexora password');
+    expect(reset.session.message).toContain(TOKEN);
+    expect(reset.session.message).toContain('POST /api/v1/iam/password-resets/confirm');
+    const changed = await smtpServer();
+    await sender(changed.port).passwordChanged('buyer@example.com', never);
+    expect(changed.session.message).toContain('Subject: Your Vexora password was changed');
+  });
+
   it('counts a message as sent once accepted, even if QUIT fails', async () => {
     const { port } = await smtpServer({ replies: { QUIT: null } });
     await sender(port).sendVerification('buyer@example.com', TOKEN, never);

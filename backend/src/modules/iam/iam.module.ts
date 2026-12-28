@@ -2,16 +2,24 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import type { Config } from '../../shared/config/config.js';
 import { Database } from '../../shared/database/database.js';
 import { AuthenticateSession } from './application/authenticate-session.js';
+import { ChangePassword } from './application/change-password.js';
+import { ConfirmPasswordReset } from './application/confirm-password-reset.js';
 import { ConfirmVerification } from './application/confirm-verification.js';
 import { LogIn } from './application/log-in.js';
 import { LogOut } from './application/log-out.js';
 import { RegisterUser } from './application/register-user.js';
-import { RequestVerification } from './application/request-email-token.js';
+import { RequestPasswordReset, RequestVerification } from './application/request-email-token.js';
+import { LoginAttempts } from './delivery/http/login-attempts.js';
+import { PasswordController } from './delivery/http/password.controller.js';
 import { RegistrationController } from './delivery/http/registration.controller.js';
 import { SessionController } from './delivery/http/session.controller.js';
 import { VerificationController } from './delivery/http/verification.controller.js';
 import { SmtpMailer } from './infrastructure/email/smtp-mailer.js';
 import { Argon2PasswordHasher } from './infrastructure/password/argon2-password-hasher.js';
+import {
+  PostgresPasswordChangeRepository,
+  PostgresPasswordResetRepository,
+} from './infrastructure/postgres/postgres-password.repositories.js';
 import { PostgresSessionRepository } from './infrastructure/postgres/postgres-session.repository.js';
 import { PostgresUserRepository } from './infrastructure/postgres/postgres-user.repository.js';
 import { PostgresVerificationRepository } from './infrastructure/postgres/postgres-verification.repository.js';
@@ -22,11 +30,17 @@ export class IamModule {
     // Factories keep Nest decorators out of the domain and application layers.
     return {
       module: IamModule,
-      controllers: [RegistrationController, VerificationController, SessionController],
+      controllers: [
+        RegistrationController,
+        VerificationController,
+        SessionController,
+        PasswordController,
+      ],
       // Lets other modules use @UseGuards(SessionGuard) and @CurrentUser().
       exports: [AuthenticateSession],
       providers: [
         Argon2PasswordHasher,
+        LoginAttempts,
         {
           provide: PostgresUserRepository,
           useFactory: (database: Database) => new PostgresUserRepository(database),
@@ -40,6 +54,16 @@ export class IamModule {
         {
           provide: PostgresSessionRepository,
           useFactory: (database: Database) => new PostgresSessionRepository(database),
+          inject: [Database],
+        },
+        {
+          provide: PostgresPasswordResetRepository,
+          useFactory: (database: Database) => new PostgresPasswordResetRepository(database),
+          inject: [Database],
+        },
+        {
+          provide: PostgresPasswordChangeRepository,
+          useFactory: (database: Database) => new PostgresPasswordChangeRepository(database),
           inject: [Database],
         },
         { provide: SmtpMailer, useFactory: () => new SmtpMailer(smtp) },
@@ -63,6 +87,38 @@ export class IamModule {
             passwords: Argon2PasswordHasher,
           ) => new ConfirmVerification(verifications, passwords),
           inject: [PostgresVerificationRepository, Argon2PasswordHasher],
+        },
+        {
+          provide: RequestPasswordReset,
+          useFactory: (resets: PostgresPasswordResetRepository, mailer: SmtpMailer) =>
+            new RequestPasswordReset(resets, {
+              send: (...message) => mailer.sendPasswordReset(...message),
+            }),
+          inject: [PostgresPasswordResetRepository, SmtpMailer],
+        },
+        {
+          provide: ConfirmPasswordReset,
+          useFactory: (
+            resets: PostgresPasswordResetRepository,
+            passwords: Argon2PasswordHasher,
+            mailer: SmtpMailer,
+          ) => new ConfirmPasswordReset(resets, passwords, mailer),
+          inject: [PostgresPasswordResetRepository, Argon2PasswordHasher, SmtpMailer],
+        },
+        {
+          provide: ChangePassword,
+          useFactory: (
+            users: PostgresUserRepository,
+            passwords: Argon2PasswordHasher,
+            changes: PostgresPasswordChangeRepository,
+            mailer: SmtpMailer,
+          ) => new ChangePassword(users, passwords, changes, mailer),
+          inject: [
+            PostgresUserRepository,
+            Argon2PasswordHasher,
+            PostgresPasswordChangeRepository,
+            SmtpMailer,
+          ],
         },
         {
           provide: LogIn,

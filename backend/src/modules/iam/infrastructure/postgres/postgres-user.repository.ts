@@ -56,7 +56,7 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
       );
       return found;
     } catch (error) {
-      throw translateDatabaseError(error, 'find IAM user', 'Login is temporarily unavailable');
+      throw translateDatabaseError(error, 'find IAM user', 'Accounts are temporarily unavailable');
     }
   }
 }
