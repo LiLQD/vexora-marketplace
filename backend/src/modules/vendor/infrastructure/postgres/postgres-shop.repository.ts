@@ -1,12 +1,13 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import {
   driverError,
   translateDatabaseError,
 } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
-import type { ShopDetails, ShopRepository } from '../../domain/shop.js';
+import type { PublicShopRepository } from '../../domain/public-shop.js';
+import { changesFixedIdentity, type ShopDetails, type ShopRepository } from '../../domain/shop.js';
 import { shops } from './schema.js';
 
 const now = sql`statement_timestamp()`;
@@ -18,6 +19,8 @@ export const ownShop = {
   description: shops.description,
   status: shops.status,
   rejectionReason: shops.rejectionReason,
+  suspensionReason: shops.suspensionReason,
+  approvedAt: shops.approvedAt,
   createdAt: shops.createdAt,
   updatedAt: shops.updatedAt,
 };
@@ -28,7 +31,7 @@ const violates = (error: unknown, constraint: string): boolean => {
   return cause instanceof DatabaseError && cause.constraint === constraint;
 };
 
-export class PostgresShopRepository implements ShopRepository, OnModuleInit {
+export class PostgresShopRepository implements ShopRepository, PublicShopRepository, OnModuleInit {
   constructor(private readonly database: Database) {}
 
   /** Stops startup when migrations have not been applied. */
@@ -68,17 +71,33 @@ export class PostgresShopRepository implements ShopRepository, OnModuleInit {
     }
   }
 
+  async findApproved(slug: string, signal: AbortSignal) {
+    try {
+      const [found] = await this.database.transaction(signal, (tx) =>
+        tx
+          .select({ ...ownShop, ownerId: shops.ownerId })
+          .from(shops)
+          .where(and(eq(shops.slug, slug), eq(shops.status, 'approved'))),
+      );
+      if (!found) return undefined;
+      const { ownerId, name, description, approvedAt } = found;
+      return { ownerId, shop: { name, slug, description, approvedAt: approvedAt! } };
+    } catch (error) {
+      throw translated(error, 'find public shop');
+    }
+  }
+
   async update(ownerId: string, changes: Partial<ShopDetails>, signal: AbortSignal) {
     try {
       return await this.database.transaction(signal, async (tx) => {
         // Reviews lock the same row, so nobody approves a text that changes meanwhile.
         const [current] = await tx
-          .select({ status: shops.status })
+          .select({ status: shops.status, name: shops.name, slug: shops.slug })
           .from(shops)
           .where(eq(shops.ownerId, ownerId))
           .for('update');
         if (!current) return 'shop_not_found';
-        if (current.status === 'approved') return 'shop_approved';
+        if (changesFixedIdentity(current, changes)) return 'shop_identity_fixed';
         const [shop] = await tx
           .update(shops)
           .set({

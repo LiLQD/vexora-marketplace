@@ -100,7 +100,7 @@ describe('reviews with PostgreSQL', () => {
 
     expect(await edit(owner)).toMatchObject({ status: 'pending', rejectionReason: null });
     expect(await review(id, 2)).toMatchObject({ status: 'approved', name: 'Edited', version: 2 });
-    expect(await edit(owner, 'Late')).toBe('shop_approved');
+    expect(await edit(owner, 'Late')).toBe('shop_identity_fixed');
     expect(await shops.findByOwner(owner, soon())).toMatchObject({ name: 'Edited' });
 
     const common = { shop_id: id, reviewer_id: REVIEWER, request_id: 'request' };
@@ -155,7 +155,7 @@ describe('reviews with PostgreSQL', () => {
       if (approval === 'shop_changed') {
         expect(shop).toMatchObject({ status: 'pending', name: 'Edited' });
       } else {
-        expect(edited).toBe('shop_approved');
+        expect(edited).toBe('shop_identity_fixed');
         expect(shop).toMatchObject({ status: 'approved', name: DETAILS.name });
       }
       return approval;

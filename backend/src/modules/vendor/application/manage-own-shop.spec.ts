@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ShopRepository } from '../domain/shop.js';
+import { changesFixedIdentity, type ShopRepository, type ShopStatus } from '../domain/shop.js';
 import { ManageOwnShop } from './manage-own-shop.js';
 
 const OWNER = '11111111-2222-4333-8444-abcdefabcdef';
@@ -9,6 +9,8 @@ const shop = {
   id: '3f1c9c1e-5d0f-4c57-9b1c-0a7d6a1f2b3c',
   status: 'pending' as const,
   rejectionReason: null,
+  suspensionReason: null,
+  approvedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
 };
@@ -91,10 +93,10 @@ it('explains conflicts and a missing shop', async () => {
     });
   }
   const missing = { kind: 'not_found', code: 'shop_not_found' };
-  update.mockResolvedValueOnce('shop_approved');
+  update.mockResolvedValueOnce('shop_identity_fixed');
   await expect(shops.update(OWNER, details, signal)).rejects.toMatchObject({
     kind: 'conflict',
-    code: 'shop_approved',
+    code: 'shop_identity_fixed',
   });
   update.mockResolvedValueOnce('slug_taken').mockResolvedValueOnce('shop_not_found');
   await expect(shops.update(OWNER, details, signal)).rejects.toMatchObject({ code: 'slug_taken' });
@@ -102,4 +104,17 @@ it('explains conflicts and a missing shop', async () => {
   await expect(shops.find(OWNER, signal)).resolves.toBe(shop);
   findByOwner.mockResolvedValue(undefined);
   await expect(shops.find(OWNER, signal)).rejects.toMatchObject(missing);
+});
+
+it.each<[ShopStatus, object, boolean]>([
+  ['pending', { name: 'Other', slug: 'other' }, false],
+  ['rejected', { name: 'Other', slug: 'other' }, false],
+  ['approved', { name: 'Other' }, true],
+  ['approved', { slug: 'other' }, true],
+  ['suspended', { name: 'Other' }, true],
+  ['suspended', { slug: 'other' }, true],
+  ['approved', { description: 'Hats' }, false],
+  ['approved', details, false],
+])('says whether a shop that is %s refuses %j', (status, changes, refused) => {
+  expect(changesFixedIdentity({ ...shop, status }, changes)).toBe(refused);
 });

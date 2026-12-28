@@ -2,11 +2,15 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { Database } from '../../shared/database/database.js';
 import { SmtpClient } from '../../shared/email/smtp-client.js';
 import { UserContacts } from '../iam/index.js';
+import { ChangeShopStatus } from './application/change-shop-status.js';
 import { ListShops } from './application/list-shops.js';
 import { ManageOwnShop } from './application/manage-own-shop.js';
 import { ReviewShop } from './application/review-shop.js';
+import { ViewShop } from './application/view-shop.js';
 import { OwnShopController } from './delivery/http/own-shop.controller.js';
+import { PublicShopController } from './delivery/http/public-shop.controller.js';
 import { ShopReviewController } from './delivery/http/shop-review.controller.js';
+import { ShopStatusController } from './delivery/http/shop-status.controller.js';
 import { ShopMailer } from './infrastructure/email/shop-mailer.js';
 import { PostgresShopReviewRepository } from './infrastructure/postgres/postgres-shop-review.repository.js';
 import { PostgresShopRepository } from './infrastructure/postgres/postgres-shop.repository.js';
@@ -18,7 +22,12 @@ export class VendorModule {
     return {
       module: VendorModule,
       imports: [iam],
-      controllers: [OwnShopController, ShopReviewController],
+      controllers: [
+        OwnShopController,
+        PublicShopController,
+        ShopReviewController,
+        ShopStatusController,
+      ],
       providers: [
         {
           provide: PostgresShopRepository,
@@ -53,6 +62,21 @@ export class VendorModule {
             mailer: ShopMailer,
           ) => new ReviewShop(shops, owners, mailer),
           inject: [PostgresShopReviewRepository, UserContacts, ShopMailer],
+        },
+        {
+          provide: ChangeShopStatus,
+          useFactory: (
+            shops: PostgresShopReviewRepository,
+            owners: UserContacts,
+            mailer: ShopMailer,
+          ) => new ChangeShopStatus(shops, owners, mailer),
+          inject: [PostgresShopReviewRepository, UserContacts, ShopMailer],
+        },
+        {
+          provide: ViewShop,
+          useFactory: (shops: PostgresShopRepository, owners: UserContacts) =>
+            new ViewShop(shops, owners),
+          inject: [PostgresShopRepository, UserContacts],
         },
       ],
     };

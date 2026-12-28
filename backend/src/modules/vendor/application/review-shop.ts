@@ -1,7 +1,6 @@
 import { notify } from '../../../shared/email/notify.js';
 import { AppError } from '../../../shared/errors/app-error.js';
 import { plainTextProblem } from '../../../shared/text/plain-text.js';
-import { isUuid } from '../../../shared/text/uuid.js';
 import { tidyText } from '../domain/shop.js';
 import {
   DECISIONS,
@@ -10,6 +9,7 @@ import {
   type ShopReviewNotifier,
   type ShopReviewRepository,
 } from '../domain/shop-review.js';
+import { findOthersShop, shopChanged, shopNotFound } from './admin-shop.js';
 
 type Input = {
   reviewerId: string;
@@ -34,13 +34,7 @@ export class ReviewShop {
   ): Promise<{ shop: ReviewedShop; notified: boolean }> {
     const { reviewerId, version, requestId } = input;
     const { decision, reason } = checked(input);
-    if (!isUuid(input.shopId)) throw shopNotFound();
-    const shopId = input.shopId.toLowerCase();
-    const ownerId = await this.shops.findOwner(shopId, signal);
-    if (!ownerId) throw shopNotFound();
-    if (ownerId === reviewerId) {
-      throw new AppError('conflict', 'own_shop', 'Another admin has to review your shop');
-    }
+    const { shopId, ownerId } = await findOthersShop(this.shops, input.shopId, reviewerId, signal);
     const owner = await this.owners.find(ownerId, signal);
     if (decision === 'approved' && !owner?.active) {
       const message = "The owner's account is suspended or deactivated";
@@ -53,10 +47,7 @@ export class ReviewShop {
     if (shop === 'shop_not_pending') {
       throw new AppError('conflict', 'shop_not_pending', 'This shop is not waiting for review');
     }
-    if (shop === 'shop_changed') {
-      const message = 'The owner changed this shop after you read it; read it again';
-      throw new AppError('conflict', 'shop_changed', message);
-    }
+    if (shop === 'shop_changed') throw shopChanged();
     // Someone who cannot log in cannot act on the message either.
     if (!owner?.active) return { shop, notified: true };
     const notified = await notify((limit) =>
@@ -85,8 +76,4 @@ function checked(input: Input) {
     throw new AppError('validation', 'validation_failed', 'Invalid review fields', { fields });
   }
   return { decision, reason };
-}
-
-function shopNotFound(): AppError {
-  return new AppError('not_found', 'shop_not_found', 'Shop not found');
 }

@@ -9,6 +9,8 @@ export const presentShop = (shop: Shop) => ({
   description: shop.description,
   status: shop.status,
   rejection_reason: shop.rejectionReason,
+  suspension_reason: shop.suspensionReason,
+  approved_at: shop.approvedAt,
   created_at: shop.createdAt,
   updated_at: shop.updatedAt,
 });
