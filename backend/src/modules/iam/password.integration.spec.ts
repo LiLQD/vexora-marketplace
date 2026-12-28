@@ -26,6 +26,8 @@ beforeAll(async () => {
   container = await new PostgreSqlContainer('postgres:18.1').start();
   const url = container.getConnectionUri();
   admin = new Pool({ connectionString: url });
+  // end() resolves before its sockets close, so stopping the container can still fail them.
+  admin.on('error', () => undefined);
   await migrateUp(url);
   const logger = createLogger('info', { write: () => undefined });
   app = await createApp(AppModule.forRoot(loadConfig({ DATABASE_URL: url }), logger), logger);

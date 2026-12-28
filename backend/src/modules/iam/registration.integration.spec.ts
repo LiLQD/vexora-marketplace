@@ -24,6 +24,8 @@ let admin: Pool;
 beforeAll(async () => {
   container = await new PostgreSqlContainer('postgres:18.1').start();
   admin = new Pool({ connectionString: container.getConnectionUri() });
+  // end() resolves before its sockets close, so stopping the container can still fail them.
+  admin.on('error', () => undefined);
   admin.on('error', () => undefined); // The last test stops the server.
 }, 90_000);
 afterAll(async () => {
