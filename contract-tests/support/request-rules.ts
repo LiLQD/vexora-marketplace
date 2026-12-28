@@ -1,16 +1,35 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
-import { newIp } from './client.ts';
-import { api, assertError } from './suite.ts';
+import { before, describe, test } from 'node:test';
+import { newIp, type SendOptions } from './client.ts';
+import { LOGIN, PASSWORD, activate, api, assertError, sessionCookie } from './suite.ts';
 
-type Operation = { path: string; field: string; limit: number; attempts: number };
+type Operation = {
+  path: string;
+  field: string;
+  limit: number;
+  attempts: number;
+  method?: 'POST' | 'PATCH';
+  unsupported?: string[];
+  /** Creates and logs in this account, for operations that need a session. */
+  as?: string;
+};
 
 /** Rules shared by every JSON operation; only the field, size limit, and rate limit differ. */
-export function describeRequestRules({ path, field, limit, attempts }: Operation): void {
-  describe(`${path} request rules`, () => {
+export function describeRequestRules(operation: Operation): void {
+  const { path, field, limit, attempts, method = 'POST', unsupported = ['GET', 'PUT', 'DELETE'], as } = operation;
+  describe(`${method} ${path} request rules`, () => {
+    let session: Record<string, string> = {};
+    const send = (body: string | Buffer, { headers, ...options }: SendOptions = {}) =>
+      api.json(method, path, body, { ...options, headers: { ...session, ...headers } });
+    before(async () => {
+      if (!as) return;
+      await activate(as);
+      session = { Cookie: sessionCookie(await api.post(LOGIN, { email: as, password: PASSWORD })) };
+    });
+
     test('rejects unsupported methods', async () => {
-      for (const method of ['GET', 'PUT', 'DELETE']) {
-        assert.equal((await api.send(path, { method })).status, 405, method);
+      for (const other of unsupported) {
+        assert.equal((await api.send(path, { method: other })).status, 405, other);
       }
     });
 
@@ -33,7 +52,7 @@ export function describeRequestRules({ path, field, limit, attempts }: Operation
         'invalid UTF-8': Buffer.concat([Buffer.from(`{"${field}":"`), Buffer.from([0xff]), Buffer.from('"}')]),
       };
       for (const [name, body] of Object.entries(malformed)) {
-        const reply = await api.post(path, body);
+        const reply = await send(body);
         assert.equal(reply.status, 400, `${name}: ${reply.text}`);
         assertError(reply, 400, 'invalid_json');
       }
@@ -41,20 +60,20 @@ export function describeRequestRules({ path, field, limit, attempts }: Operation
 
     test(`requires JSON of at most ${limit} bytes`, async () => {
       for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'application/json2', '']) {
-        assertError(await api.post(path, '{}', { headers: { 'Content-Type': type } }), 415, 'unsupported_media_type');
+        assertError(await send('{}', { headers: { 'Content-Type': type } }), 415, 'unsupported_media_type');
       }
       // An empty object at the exact limit is parsed, then fails validation.
-      const atLimit = await api.post(path, '{}'.padEnd(limit), { headers: { 'Content-Type': 'Application/JSON; charset=utf-8' } });
+      const atLimit = await send('{}'.padEnd(limit), { headers: { 'Content-Type': 'Application/JSON; charset=utf-8' } });
       assert.equal(atLimit.status, 422, atLimit.text);
-      assertError(await api.post(path, '{}'.padEnd(limit + 1)), 413, 'body_too_large');
+      assertError(await send('{}'.padEnd(limit + 1)), 413, 'body_too_large');
     });
 
     test('limits attempts per peer address and ignores forwarded headers', async () => {
       const ip = newIp();
-      const attempt = (i: number) => api.post(path, '{', { ip, headers: { 'X-Forwarded-For': `203.0.113.${i}` } });
+      const attempt = (i: number) => send('{', { ip, headers: { 'X-Forwarded-For': `203.0.113.${i}` } });
       for (let i = 0; i < attempts; i++) assertError(await attempt(i), 400, 'invalid_json');
       assertError(await attempt(attempts), 429, 'rate_limited');
-      assertError(await api.post(path, '{'), 400, 'invalid_json');
+      assertError(await send('{'), 400, 'invalid_json');
     });
   });
 }
