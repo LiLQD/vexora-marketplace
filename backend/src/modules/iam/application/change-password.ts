@@ -35,9 +35,9 @@ export class ChangePassword {
       throw new AppError('validation', 'validation_failed', message, { fields });
     }
 
-    const found = await this.users.findByEmail(user.email, signal);
+    const found = await this.users.findById(user.id, signal);
     const currentSession = tokenDigest(sessionSecret);
-    if (!found?.passwordHash || found.user.id !== user.id || !currentSession) throw sessionEnded();
+    if (!found?.passwordHash || !currentSession) throw sessionEnded();
     if (!(await this.passwords.verify(currentPassword, found.passwordHash))) {
       throw new AppError('validation', 'incorrect_password', 'Current password is incorrect', {
         fields: { current_password: 'is incorrect' },

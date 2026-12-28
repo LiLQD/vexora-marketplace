@@ -25,7 +25,8 @@ beforeEach(() => {
 });
 
 describe('LogIn', () => {
-  const logIn = new LogIn({ create: vi.fn(), findByEmail }, { hash: vi.fn(), verify }, sessions);
+  const users = { create: vi.fn(), findByEmail, findById: vi.fn() };
+  const logIn = new LogIn(users, { hash: vi.fn(), verify }, sessions);
   const execute = (email = user.email) => logIn.execute(email, 'the password', signal);
 
   it('returns a new secret and stores only its digest', async () => {

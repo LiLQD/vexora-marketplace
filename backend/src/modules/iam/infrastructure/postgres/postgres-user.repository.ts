@@ -1,5 +1,5 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, type SQL } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import {
   driverError,
@@ -7,7 +7,7 @@ import {
 } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
 import { AppError } from '../../../../shared/errors/app-error.js';
-import type { User, UserRepository } from '../../domain/user.js';
+import type { Account, User, UserRepository } from '../../domain/user.js';
 import { users } from './schema.js';
 
 /** Every column of a User; never the password hash. */
@@ -46,13 +46,21 @@ export class PostgresUserRepository implements UserRepository, OnModuleInit {
     }
   }
 
-  async findByEmail(email: string, signal: AbortSignal) {
+  async findByEmail(email: string, signal: AbortSignal): Promise<Account | undefined> {
+    return this.find(eq(users.email, email), signal);
+  }
+
+  async findById(id: string, signal: AbortSignal): Promise<Account | undefined> {
+    return this.find(eq(users.id, id), signal);
+  }
+
+  private async find(condition: SQL, signal: AbortSignal): Promise<Account | undefined> {
     try {
       const [found] = await this.database.transaction(signal, (tx) =>
         tx
           .select({ user: publicUser, passwordHash: users.passwordHash })
           .from(users)
-          .where(eq(users.email, email)),
+          .where(condition),
       );
       return found;
     } catch (error) {
