@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart and order them, one shop at a time. Payments do not exist yet.
 
 ## Prerequisites
 
@@ -112,6 +112,11 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 
 - [Cart](docs/cart.md)
 
+## Order
+
+- [Roadmap](docs/order-roadmap.md)
+- [Checkout](docs/checkout.md)
+
 ## Architecture decisions
 
 - [Money as int64 in VND](docs/adr/001-money-as-int64.md)
@@ -135,6 +140,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Categories in one level](docs/adr/019-categories.md)
 - [Public catalog across modules](docs/adr/020-public-catalog.md)
 - [Cart without reservations](docs/adr/021-cart.md)
+- [Checkout across modules](docs/adr/022-checkout.md)
 
 ## Evolution log
 
@@ -158,3 +164,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Catalog categories: managed by admins, chosen by sellers, and needed to publish.
 - Public catalog: published products by shop or category, hidden at once when a shop or account closes. This completes the catalog module for v1.
 - Cart: the fourth module, with current prices, exact totals, and quantities that can be sent twice.
+- Checkout: orders that survive a crash after any step, without a transaction across modules, and are placed once per `Idempotency-Key`.
