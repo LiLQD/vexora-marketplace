@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client, Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../../app.module.js';
@@ -11,8 +16,11 @@ import { migrateUp } from '../../shared/database/migrate.js';
 import { createLogger } from '../../shared/logging/logger.js';
 import { Baskets } from '../cart/index.js';
 import { StockReservations } from '../catalog/index.js';
+import { CancelOrder } from './application/cancel-order.js';
+import { CleanUpOrders } from './application/clean-up-orders.js';
 import { PlaceOrder } from './application/place-order.js';
 import { ViewOrders } from './application/view-orders.js';
+import { OrderCleanupTimer } from './delivery/schedule/order-cleanup.timer.js';
 import { PostgresOrderRepository } from './infrastructure/postgres/postgres-order.repository.js';
 
 let container: StartedPostgreSqlContainer;
@@ -21,6 +29,8 @@ let app: INestApplication<Server>;
 let checkout: PlaceOrder;
 let views: ViewOrders;
 let orders: PostgresOrderRepository;
+let cancellation: CancelOrder;
+let cleanup: CleanUpOrders;
 
 const newApp = (url: string) => {
   const logger = createLogger('info', { write: () => undefined });
@@ -39,6 +49,10 @@ beforeAll(async () => {
   checkout = app.get(PlaceOrder, { strict: false });
   views = app.get(ViewOrders, { strict: false });
   orders = app.get(PostgresOrderRepository, { strict: false });
+  cancellation = app.get(CancelOrder, { strict: false });
+  cleanup = app.get(CleanUpOrders, { strict: false });
+  // The tests decide when the cleanup runs.
+  await app.get(OrderCleanupTimer, { strict: false }).onModuleDestroy();
 }, 90_000);
 afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
@@ -136,11 +150,26 @@ const outcomeOf = (work: Promise<{ id: string }>) =>
     (error) => error.code ?? error.message,
   );
 
+/** Makes the next call fail, with or without its effect, like a crash or a lost answer. */
+function breakOnce<K extends string>(
+  target: Record<K, (...args: never[]) => Promise<unknown>>,
+  method: K,
+) {
+  return (when: 'before' | 'after') => {
+    const real = target[method].bind(target);
+    const broken = async (...args: never[]) => {
+      if (when === 'after') await real(...args);
+      throw new Error('crash');
+    };
+    vi.spyOn(target, method as never).mockImplementationOnce(broken as never);
+  };
+}
+
 describe('the order schema', () => {
   it('has its own history and no foreign keys to other modules, and is required at startup', async () => {
     await migrateUp(container.getConnectionUri());
     const history = await admin.query('SELECT 1 FROM orders.drizzle_migrations');
-    expect(history.rowCount).toBe(1);
+    expect(history.rowCount).toBe(2);
     const keys = await admin.query(
       `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'orders'::regnamespace
        AND (SELECT relnamespace FROM pg_class WHERE oid = confrelid) <> connamespace`,
@@ -158,6 +187,45 @@ describe('the order schema', () => {
     const incomplete = await newApp(url.href);
     await expect(incomplete.init()).rejects.toThrow('Order schema unavailable; run make migrate');
     await incomplete.close();
+  });
+
+  it('gives existing unpaid orders time to pay when upgrading', async () => {
+    await admin.query('CREATE DATABASE upgrade');
+    const url = new URL(container.getConnectionUri());
+    url.pathname = '/upgrade';
+    const old = new Client({ connectionString: url.href });
+    await old.connect();
+    // The migrations as they were before orders could expire.
+    const folder = await mkdtemp(join(tmpdir(), 'vexora-migrations-'));
+    await cp(resolve(import.meta.dirname, '../../../migrations/orders'), folder, {
+      recursive: true,
+    });
+    const file = join(folder, 'meta/_journal.json');
+    const journal = JSON.parse(await readFile(file, 'utf8')) as { entries: unknown[] };
+    journal.entries = journal.entries.slice(0, 1);
+    await writeFile(file, JSON.stringify(journal));
+    await migrate(drizzle({ client: old }), {
+      migrationsFolder: folder,
+      migrationsSchema: 'orders',
+      migrationsTable: 'drizzle_migrations',
+    });
+    await rm(folder, { recursive: true });
+    await old.query(
+      `INSERT INTO orders.orders (buyer_id, idempotency_key, status, shop_id, shop_name, shop_slug,
+         recipient_name, recipient_phone, recipient_address, total, created_at, updated_at)
+       SELECT gen_random_uuid(), 'x', status, gen_random_uuid(), 'x', 'x', 'x', 'x', 'x', 1000,
+         now() - interval '9 days', now() FROM unnest(ARRAY['pending_payment', 'placing']) AS status`,
+    );
+    await migrateUp(url.href);
+    const { rows } = await old.query(
+      `SELECT status, expires_at > now() + interval '29 minutes' AS in_time
+       FROM orders.orders ORDER BY status`,
+    );
+    expect(rows).toEqual([
+      { status: 'pending_payment', in_time: true },
+      { status: 'placing', in_time: null },
+    ]);
+    await old.end();
   });
 });
 
@@ -293,20 +361,6 @@ describe('checkout with PostgreSQL', () => {
   });
 
   type Step = { name: string; fail: (when: 'before' | 'after') => void; hidden: boolean };
-  /** Makes the next call fail, with or without its effect, like a crash or a lost answer. */
-  function breakOnce<K extends string>(
-    target: Record<K, (...args: never[]) => Promise<unknown>>,
-    method: K,
-  ) {
-    return (when: 'before' | 'after') => {
-      const real = target[method].bind(target);
-      const broken = async (...args: never[]) => {
-        if (when === 'after') await real(...args);
-        throw new Error('crash');
-      };
-      vi.spyOn(target, method as never).mockImplementationOnce(broken as never);
-    };
-  }
   const steps = (): Step[] => {
     const stock = app.get(StockReservations, { strict: false });
     const baskets = app.get(Baskets, { strict: false });
@@ -406,15 +460,171 @@ describe('checkout with PostgreSQL', () => {
   });
 });
 
+describe('ending orders with PostgreSQL', () => {
+  const clean = () => cleanup.run(new AbortController().signal);
+  /** An unpaid order for one item, whose product has five. */
+  async function newOrder() {
+    const shop = await newShop();
+    const product = await newProduct(shop.id, 5);
+    const buyer = randomUUID();
+    await fill(buyer, product);
+    const input = request(shop.slug, PRICE);
+    const { id, expiresAt } = await place(buyer, input);
+    return { id, buyer, product, input, expiresAt };
+  }
+  const age = (column: 'expires_at' | 'created_at', buyer: string, interval: string) =>
+    admin.query(`UPDATE orders.orders SET ${column} = now() - $2::interval WHERE buyer_id = $1`, [
+      buyer,
+      interval,
+    ]);
+  const expectNothingHeldInVain = async () => {
+    const held = await admin.query(
+      `SELECT 1 FROM catalog.reservations r WHERE status = 'reserved' AND NOT EXISTS (
+         SELECT 1 FROM orders.orders o WHERE o.id = r.order_id AND o.status <> 'cancelled')`,
+    );
+    expect(held.rowCount).toBe(0);
+  };
+
+  it('cancels once, also when asked many times at once', async () => {
+    const { id, buyer, product, input, expiresAt } = await newOrder();
+    const other = await newOrder();
+    const minutes = (expiresAt!.getTime() - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(29);
+    expect(minutes).toBeLessThanOrEqual(30.1);
+    const cancelled = await many(10, () => cancellation.cancel(buyer, id, soon()));
+    for (const order of cancelled) {
+      expect(order).toMatchObject({ id, status: 'cancelled', cancelReason: 'buyer' });
+    }
+    expect(await reservedOf(product)).toBe(0);
+    // The key still belongs to the cancelled order.
+    expect(await place(buyer, input)).toMatchObject({ id, status: 'cancelled' });
+    expect(await reservedOf(product)).toBe(0);
+    await expect(cancellation.cancel(buyer, other.id, soon())).rejects.toMatchObject({
+      code: 'order_not_found',
+    });
+    expect(await reservedOf(other.product)).toBe(1);
+  });
+
+  it('never both cancels and pays an order', async () => {
+    const all = await many(10, newOrder);
+    await Promise.all(all.map(({ buyer }) => age('expires_at', buyer, '1 second')));
+    await Promise.all([
+      ...all.map(({ id }) => orders.moveTo(id, 'confirmed', soon())),
+      ...all.map(({ buyer, id }) => outcomeOf(cancellation.cancel(buyer, id, soon()))),
+      clean(),
+      clean(),
+    ]);
+    for (const { buyer, product } of all) {
+      const [state] = await statesOf(buyer);
+      expect(['confirmed', 'cancelled']).toContain(state);
+      expect(await reservedOf(product)).toBe(state === 'confirmed' ? 1 : 0);
+    }
+    const paid = await newOrder();
+    await orders.moveTo(paid.id, 'confirmed', soon());
+    await age('expires_at', paid.buyer, '1 day');
+    await clean();
+    expect(await outcomeOf(cancellation.cancel(paid.buyer, paid.id, soon()))).toBe(
+      'order_not_cancellable',
+    );
+    // The cleanup found it just before it was paid.
+    vi.spyOn(orders, 'findStale').mockResolvedValueOnce({
+      overdue: [paid.id],
+      unfinished: [paid.id],
+      unreleased: [],
+    });
+    expect(await clean()).toMatchObject({ expired: 0, removed: 0 });
+    expect(await statesOf(paid.buyer)).toEqual(['confirmed']);
+    expect(await reservedOf(paid.product)).toBe(1);
+  });
+
+  it('releases the stock after a crash at any step of cancelling', async () => {
+    const stock = app.get(StockReservations, { strict: false });
+    for (const crash of [
+      () => breakOnce(orders, 'cancel')('after'),
+      () => breakOnce(stock, 'release')('before'),
+      () => breakOnce(stock, 'release')('after'),
+      () => breakOnce(orders, 'markStockReleased')('before'),
+    ]) {
+      const { id, buyer, product } = await newOrder();
+      crash();
+      expect(await outcomeOf(cancellation.cancel(buyer, id, soon()))).toBe('crash');
+      expect(await statesOf(buyer)).toEqual(['cancelled']);
+      expect((await orders.findStale(100, soon())).unreleased).toEqual([id]);
+      expect(await clean()).toMatchObject({ released: 1, failures: [] });
+      expect(await reservedOf(product)).toBe(0);
+      expect((await orders.findStale(100, soon())).unreleased).toEqual([]);
+    }
+  });
+
+  it('cancels overdue orders once, with several cleanups at once', async () => {
+    const [overdue, current] = [await many(10, newOrder), await newOrder()];
+    await Promise.all(overdue.map(({ buyer }) => age('expires_at', buyer, '1 second')));
+    for (const { failures } of await many(3, clean)) expect(failures).toEqual([]);
+    for (const { id, buyer, product } of overdue) {
+      const order = await views.find(buyer, id, soon());
+      expect(order).toMatchObject({ status: 'cancelled', cancelReason: 'expired' });
+      expect(await reservedOf(product)).toBe(0);
+    }
+    expect(await statesOf(current.buyer)).toEqual(['pending_payment']);
+    expect(await reservedOf(current.product)).toBe(1);
+    // Cancelling again keeps the reason.
+    const { buyer, id } = overdue[0]!;
+    expect((await cancellation.cancel(buyer, id, soon())).cancelReason).toBe('expired');
+  });
+
+  /** The process stopped while it held the stock, before the order counted. */
+  async function newUnfinished() {
+    const shop = await newShop();
+    const product = await newProduct(shop.id, 5);
+    const buyer = randomUUID();
+    await fill(buyer, product);
+    const input = request(shop.slug, PRICE);
+    breakOnce(orders, 'moveTo')('before');
+    expect(await outcomeOf(place(buyer, input))).toBe('crash');
+    return { buyer, product, input };
+  }
+
+  it('removes unfinished orders once nobody waits for them', async () => {
+    const { buyer, product, input } = await newUnfinished();
+    await age('created_at', buyer, '4 minutes');
+    await clean();
+    expect(await statesOf(buyer)).toEqual(['placing']);
+    await age('created_at', buyer, '6 minutes');
+    await clean();
+    expect(await statesOf(buyer)).toEqual([]);
+    expect(await reservedOf(product)).toBe(0);
+    expect(await cartOf(buyer)).toEqual([product]);
+    expect((await place(buyer, input)).status).toBe('pending_payment');
+  });
+
+  it('agrees with a request that comes back at the same time', async () => {
+    const all: Awaited<ReturnType<typeof newUnfinished>>[] = [];
+    for (let i = 0; i < 10; i++) all.push(await newUnfinished());
+    await Promise.all(all.map(({ buyer }) => age('created_at', buyer, '1 hour')));
+    const [, , ...outcomes] = await Promise.all([
+      clean(),
+      clean(),
+      ...all.map(({ buyer, input }) => outcomeOf(place(buyer, input))),
+    ]);
+    for (const [i, { buyer, product }] of all.entries()) {
+      const isRefused = outcomes[i] === 'not_enough_stock';
+      expect(await statesOf(buyer)).toEqual(isRefused ? [] : ['pending_payment']);
+      expect(await reservedOf(product)).toBe(isRefused ? 0 : 1);
+    }
+    await expectNothingHeldInVain();
+  });
+});
+
 describe('orders with PostgreSQL', () => {
   const seed = (buyer: string, count: number, status = 'completed') =>
     admin.query(
       `WITH added AS (
          INSERT INTO orders.orders
            (buyer_id, idempotency_key, status, shop_id, shop_name, shop_slug, recipient_name,
-            recipient_phone, recipient_address, total, created_at, updated_at)
-         SELECT $1, gen_random_uuid(), $3, gen_random_uuid(), 'x', 'x', 'x', 'x', 'x', 1000,
-           '2026-01-01T00:00:00.1236Z'::timestamptz + (n / 10) * interval '1 second', now()
+            recipient_phone, recipient_address, total, created_at, updated_at, expires_at, cancel_reason)
+         SELECT $1, gen_random_uuid(), $3::text, gen_random_uuid(), 'x', 'x', 'x', 'x', 'x', 1000,
+           '2026-01-01T00:00:00.1236Z'::timestamptz + (n / 10) * interval '1 second', now(),
+           now() + interval '1 hour', CASE WHEN $3::text = 'cancelled' THEN 'buyer' END
          FROM generate_series(1, $2::int) AS n RETURNING id)
        INSERT INTO orders.items SELECT id, gen_random_uuid(), 0, 'x', 1000, 1 FROM added`,
       [buyer, count, status],
@@ -470,7 +680,7 @@ describe('orders with PostgreSQL', () => {
     expect(await orders.moveTo(id, 'shipping', soon())).toBe('pending_payment');
     await orders.deleteAbandoned(id, soon());
     const states = await many(10, (i) =>
-      orders.moveTo(id, i % 2 ? 'confirmed' : 'cancelled', soon()),
+      i % 2 ? orders.moveTo(id, 'confirmed', soon()) : orders.cancel(id, 'buyer', soon()),
     );
     expect(new Set(states).size).toBe(1);
     expect(await statesOf(buyer)).toEqual([states[0]]);

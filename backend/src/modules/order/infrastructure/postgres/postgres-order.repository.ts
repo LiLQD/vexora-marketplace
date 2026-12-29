@@ -1,29 +1,37 @@
 import type { OnModuleInit } from '@nestjs/common';
 import { and, desc, eq, type SQL, sql } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   driverError,
   translateDatabaseError,
 } from '../../../../shared/database/database.errors.js';
 import type { Database, Transaction } from '../../../../shared/database/database.js';
 import type { Position } from '../../../../shared/paging/page.js';
-import type {
-  Order,
-  OrderDraft,
-  OrderRepository,
-  OrderSummary,
-  SavedOrder,
+import {
+  type CancelReason,
+  type Order,
+  type OrderDraft,
+  type OrderRepository,
+  type OrderSummary,
+  PAYMENT_MINUTES,
+  type SavedOrder,
+  type StaleOrders,
+  UNFINISHED_MINUTES,
 } from '../../domain/order.js';
 import { canMove, isPlaced, type OrderState, type OrderStatus } from '../../domain/order-status.js';
 import { items, orders } from './schema.js';
 
 const now = sql`statement_timestamp()`;
-// Written out rather than sent as parameters, so that the partial index always matches.
+// Written out rather than sent as parameters, so that the partial indexes always match.
 const isVisible = sql`${orders.status} NOT IN ('placing', 'abandoned')`;
+const isUnreleased = sql`${orders.status} = 'cancelled' AND ${orders.stockReleasedAt} IS NULL`;
 const summary = {
   id: orders.id,
   shop: { id: orders.shopId, name: orders.shopName, slug: orders.shopSlug },
   total: orders.total,
   createdAt: orders.createdAt,
+  expiresAt: orders.expiresAt,
+  cancelReason: orders.cancelReason,
 };
 
 export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
@@ -81,7 +89,21 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
     );
   }
 
-  async moveTo(orderId: string, to: OrderState, signal: AbortSignal) {
+  async moveTo(orderId: string, to: Exclude<OrderState, 'cancelled'>, signal: AbortSignal) {
+    const expiresAt = sql`${now} + make_interval(mins => ${PAYMENT_MINUTES})`;
+    return this.change(orderId, to, to === 'pending_payment' ? { expiresAt } : {}, signal);
+  }
+
+  async cancel(orderId: string, cancelReason: CancelReason, signal: AbortSignal) {
+    return this.change(orderId, 'cancelled', { cancelReason }, signal);
+  }
+
+  private async change(
+    orderId: string,
+    to: OrderState,
+    details: { expiresAt?: SQL; cancelReason?: CancelReason },
+    signal: AbortSignal,
+  ): Promise<OrderState | undefined> {
     return this.translated('change order state', () =>
       this.database.transaction(signal, async (tx) => {
         const [found] = await tx
@@ -90,8 +112,50 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
           .where(eq(orders.id, orderId))
           .for('update');
         if (!found || !canMove(found.status, to)) return found?.status;
-        await tx.update(orders).set({ status: to, updatedAt: now }).where(eq(orders.id, orderId));
+        await tx
+          .update(orders)
+          .set({ ...details, status: to, updatedAt: now })
+          .where(eq(orders.id, orderId));
         return to;
+      }),
+    );
+  }
+
+  async markStockReleased(orderId: string, signal: AbortSignal) {
+    await this.translated('mark stock released', () =>
+      this.database.transaction(signal, (tx) =>
+        tx
+          .update(orders)
+          .set({ stockReleasedAt: now })
+          .where(and(eq(orders.id, orderId), isUnreleased)),
+      ),
+    );
+  }
+
+  async findStale(limit: number, signal: AbortSignal): Promise<StaleOrders> {
+    return this.translated('find stale orders', () =>
+      this.database.transaction(signal, async (tx) => {
+        const oldest = async (condition: SQL, time: PgColumn) => {
+          const found = await tx
+            .select({ id: orders.id })
+            .from(orders)
+            .where(condition)
+            .orderBy(time)
+            .limit(limit);
+          return found.map(({ id }) => id);
+        };
+        return {
+          overdue: await oldest(
+            sql`${orders.status} = 'pending_payment' AND ${orders.expiresAt} <= ${now}`,
+            orders.expiresAt,
+          ),
+          unfinished: await oldest(
+            sql`${orders.status} IN ('placing', 'abandoned')
+              AND ${orders.createdAt} <= ${now} - make_interval(mins => ${UNFINISHED_MINUTES})`,
+            orders.createdAt,
+          ),
+          unreleased: await oldest(isUnreleased, orders.updatedAt),
+        };
       }),
     );
   }

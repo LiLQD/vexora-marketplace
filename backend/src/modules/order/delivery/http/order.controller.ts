@@ -1,8 +1,9 @@
-import { Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { readJsonBody } from '../../../../shared/http/json-body.js';
 import { RateLimiter } from '../../../../shared/http/rate-limiter.js';
 import { CurrentUser, SessionGuard, type User } from '../../../iam/index.js';
+import { CancelOrder } from '../../application/cancel-order.js';
 import { PlaceOrder } from '../../application/place-order.js';
 import { ViewOrders } from '../../application/view-orders.js';
 import { lineTotal, type Order, type OrderSummary } from '../../domain/order.js';
@@ -14,10 +15,12 @@ const soon = () => AbortSignal.timeout(2_000);
 @UseGuards(SessionGuard)
 export class OrderController {
   private readonly checkoutsByIp = new RateLimiter(20, 60_000);
+  private readonly cancellationsByIp = new RateLimiter(60, 60_000);
 
   constructor(
     private readonly checkout: PlaceOrder,
     private readonly orders: ViewOrders,
+    private readonly cancellation: CancelOrder,
   ) {}
 
   @Post()
@@ -55,14 +58,33 @@ export class OrderController {
   async find(@CurrentUser() user: User, @Param('id') id: string) {
     return present(await this.orders.find(user.id, id, soon()));
   }
+
+  @Post(':id/cancellation')
+  @HttpCode(200)
+  async cancel(@CurrentUser() user: User, @Param('id') id: string, @Req() request: Request) {
+    const message = 'Too many cancellations; retry later';
+    this.cancellationsByIp.enforce(request.socket.remoteAddress ?? '', message);
+    return present(await this.cancellation.cancel(user.id, id, soon()));
+  }
 }
 
-const summarize = ({ id, status, shop, total, createdAt }: OrderSummary) => ({
+const summarize = ({
+  id,
+  status,
+  shop,
+  total,
+  createdAt,
+  expiresAt,
+  cancelReason,
+}: OrderSummary) => ({
   id,
   status,
   shop: { name: shop.name, slug: shop.slug },
   total,
   created_at: createdAt,
+  // It no longer matters once the order is paid or cancelled.
+  expires_at: status === 'pending_payment' ? expiresAt : null,
+  cancel_reason: cancelReason,
 });
 
 const present = (order: Order) => ({

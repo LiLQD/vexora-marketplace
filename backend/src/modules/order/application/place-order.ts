@@ -11,7 +11,8 @@ import {
   recipientProblems,
   type SavedOrder,
 } from '../domain/order.js';
-import { isPlaced, type OrderStatus } from '../domain/order-status.js';
+import { isPlaced } from '../domain/order-status.js';
+import { discardOrder } from './return-stock.js';
 
 export type CheckoutInput = {
   key?: string | undefined;
@@ -47,17 +48,19 @@ export class PlaceOrder {
       const message = 'This Idempotency-Key was used for an order with other details';
       throw new AppError('conflict', 'idempotency_key_reused', message);
     }
-    const status = isPlaced(order.status) ? order.status : await this.finish(order, signal);
+    if (!isPlaced(order.status)) await this.finish(order, signal);
     // Also for an order that was placed before: the request may have failed right here.
     await this.baskets.removeOrdered(buyerId, order.items, order.createdAt, signal);
-    return { ...order, status };
+    const placed = await this.orders.find(buyerId, order.id, signal);
+    if (!placed) throw new Error('a placed order is missing');
+    return placed;
   }
 
   /** The order that this key belongs to, finished or not. */
   private async earlier(buyerId: string, key: string, signal: AbortSignal) {
     const found = await this.orders.findByKey(buyerId, key, signal);
     if (found?.status !== 'abandoned') return found;
-    await this.discard(found.id, signal);
+    await discardOrder(this.orders, this.stock, found.id, signal);
     return undefined;
   }
 
@@ -92,7 +95,7 @@ export class PlaceOrder {
   }
 
   /** Holds the stock. The same request may be doing this at the same time. */
-  private async finish(order: SavedOrder, signal: AbortSignal): Promise<OrderStatus> {
+  private async finish(order: SavedOrder, signal: AbortSignal): Promise<void> {
     const isOpen = (await this.shops.findMany([order.shop.id], signal)).has(order.shop.id);
     const items = order.items.map(({ productId, quantity }) => ({ productId, quantity }));
     const outcome = isOpen ? await this.stock.reserve(order.id, items, signal) : undefined;
@@ -100,18 +103,9 @@ export class PlaceOrder {
     const next = outcome === 'reserved' ? 'pending_payment' : 'abandoned';
     // The state decides, not the outcome: only one of simultaneous requests can set it.
     const status = await this.orders.moveTo(order.id, next, signal);
-    if (status && isPlaced(status)) return status;
-    await this.discard(order.id, signal);
+    if (status && isPlaced(status)) return;
+    await discardOrder(this.orders, this.stock, order.id, signal);
     throw isOpen ? notEnoughStock() : nothingToOrder();
-  }
-
-  /**
-   * Stock first: the order must not disappear while something may be held for it.
-   * Releasing also refuses a reservation that arrives later.
-   */
-  private async discard(orderId: string, signal: AbortSignal): Promise<void> {
-    await this.stock.release(orderId, signal);
-    await this.orders.deleteAbandoned(orderId, signal);
   }
 }
 
