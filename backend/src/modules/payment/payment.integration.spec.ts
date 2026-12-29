@@ -137,11 +137,13 @@ function breakOnce(target: object, method: string, when: 'before' | 'after') {
   });
 }
 
-it('has its own schema without foreign keys, and needs it at startup', async () => {
+it('has its own schema without foreign keys to others, and needs it at startup', async () => {
   await migrateUp(container.getConnectionUri());
-  expect((await admin.query('SELECT 1 FROM payments.drizzle_migrations')).rowCount).toBe(2);
+  expect((await admin.query('SELECT 1 FROM payments.drizzle_migrations')).rowCount).toBe(3);
   const keys = await admin.query(
-    `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'payments'::regnamespace`,
+    `SELECT 1 FROM pg_constraint k JOIN pg_class t ON t.oid = k.confrelid
+     WHERE k.contype = 'f' AND k.connamespace = 'payments'::regnamespace
+       AND t.relnamespace <> k.connamespace`,
   );
   expect(keys.rowCount).toBe(0);
 

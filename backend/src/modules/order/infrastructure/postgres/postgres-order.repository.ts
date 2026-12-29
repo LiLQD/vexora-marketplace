@@ -38,6 +38,7 @@ const isUnreleased = sql`${orders.status} IN ('cancelled', 'refunded')
   AND ${orders.stockReleasedAt} IS NULL`;
 const isUnshipped = sql`${orders.status} IN ('shipping', 'delivered', 'completed')
   AND ${orders.stockShippedAt} IS NULL`;
+const isUncredited = sql`${orders.status} = 'completed' AND ${orders.sellerCreditedAt} IS NULL`;
 const summary = {
   id: orders.id,
   shop: { id: orders.shopId, name: orders.shopName, slug: orders.shopSlug },
@@ -176,6 +177,30 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
           .update(orders)
           .set({ stockShippedAt: now })
           .where(and(eq(orders.id, orderId), isUnshipped)),
+      ),
+    );
+  }
+
+  async findUncredited(limit: number, signal: AbortSignal) {
+    return this.translated('find uncredited orders', () =>
+      this.database.transaction(signal, (tx) =>
+        tx
+          .select({ id: orders.id, shopId: orders.shopId })
+          .from(orders)
+          .where(isUncredited)
+          .orderBy(orders.updatedAt)
+          .limit(limit),
+      ),
+    );
+  }
+
+  async markCredited(orderId: string, signal: AbortSignal) {
+    await this.translated('mark order credited', () =>
+      this.database.transaction(signal, (tx) =>
+        tx
+          .update(orders)
+          .set({ sellerCreditedAt: now })
+          .where(and(eq(orders.id, orderId), isUncredited)),
       ),
     );
   }

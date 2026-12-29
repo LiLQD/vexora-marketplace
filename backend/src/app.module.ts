@@ -30,7 +30,7 @@ export class AppModule {
         catalog,
         cart,
         order,
-        PaymentModule.forRoot(iam, order, config.payments),
+        PaymentModule.forRoot({ iam, vendor, order }, config.payments),
       ],
     };
   }

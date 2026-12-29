@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.21.0
+  version: 0.22.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1983,6 +1983,136 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/wallet:
+    get:
+      operationId: viewWallet
+      summary: The balance of the seller's shop
+      description: >-
+        A completed order adds its total, less a commission of 5 %, within about 30
+        seconds. Someone without a shop has a balance of 0.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: The balance
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [balance]
+                properties:
+                  balance: {type: integer, minimum: 0, description: 'What can be withdrawn, in whole VND'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/wallet/entries:
+    get:
+      operationId: listWalletEntries
+      summary: Every change of the balance, the newest first
+      description: >-
+        At most twenty per page. The amounts of all entries add up to the balance.
+        Someone without a shop gets an empty list.
+      security: [{session: []}]
+      parameters:
+        - in: query
+          name: cursor
+          description: The next_cursor of the previous page
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [entries, next_cursor]
+                properties:
+                  entries:
+                    type: array
+                    maxItems: 20
+                    items: {$ref: '#/components/schemas/WalletEntry'}
+                  next_cursor: {type: [string, 'null'], description: Null on the last page}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/wallet/withdrawals:
+    post:
+      operationId: withdrawMoney
+      summary: Withdraw money to a bank account
+      description: >-
+        Needs an approved shop. The amount leaves the balance at once, and the bank
+        gets the order within about 30 seconds. If it rejects the order, the money
+        returns to the balance. Sending the request again with the same
+        Idempotency-Key returns the same withdrawal as it is now, so repeat it after
+        a lost answer or a 503. Requests that a browser sends for another origin are
+        refused. Twenty withdrawals/minute/peer IP. Maximum body 4096 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: Choose a new random one, such as a UUID, for each withdrawal. Reported as the field idempotency_key when invalid.
+          schema: {type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount, bank_name, account_number, account_name]
+              properties:
+                amount: {type: integer, minimum: 50000, description: Whole VND}
+                bank_name: {type: string, minLength: 1, maxLength: 100}
+                account_number: {type: string, description: '6 to 19 digits. Spaces, dots, and hyphens are ignored'}
+                account_name: {type: string, minLength: 1, maxLength: 100, description: The holder of the account}
+      responses:
+        '201':
+          description: The withdrawal, made now or earlier
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Withdrawal'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/WithdrawalConflict'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/wallet/withdrawals/{id}:
+    get:
+      operationId: viewWithdrawal
+      summary: One withdrawal of the seller's shop
+      description: A withdrawal of another shop returns the same 404 as an unknown one.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The withdrawal
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Withdrawal'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/WithdrawalNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -2294,6 +2424,34 @@ components:
             name: {type: string}
             phone: {type: string, description: 'Digits only, starting with 0'}
             address: {type: string}
+    WalletEntry:
+      type: object
+      additionalProperties: false
+      required: [id, kind, amount, order_id, withdrawal_id, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        kind:
+          type: string
+          enum: [sale, commission, withdrawal, withdrawal_returned]
+          description: withdrawal_returned means that the bank rejected a withdrawal
+        amount: {type: integer, description: 'In whole VND. Negative when it was taken off the balance'}
+        order_id: {type: [string, 'null'], format: uuid, description: The order of a sale or commission}
+        withdrawal_id: {type: [string, 'null'], format: uuid}
+        created_at: {type: string, format: date-time}
+    Withdrawal:
+      type: object
+      additionalProperties: false
+      required: [id, amount, status, bank_name, account_last4, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        amount: {type: integer, minimum: 50000, description: Whole VND}
+        status:
+          type: string
+          enum: [pending, paid, rejected]
+          description: pending until the bank answered. After rejected, the money is back in the balance
+        bank_name: {type: string}
+        account_last4: {type: string, description: The last four digits of the account number}
+        created_at: {type: string, format: date-time}
     Refund:
       type: object
       additionalProperties: false
@@ -2681,6 +2839,22 @@ components:
     PaymentReportTooLarge:
       description: >-
         body_too_large: exceeds 4096 bytes
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    WithdrawalConflict:
+      description: >-
+        shop_not_approved: the user has no shop, or it is not approved; balance_too_low: the balance is lower than the amount; or idempotency_key_reused: the key belongs to a withdrawal with other details
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    WithdrawalNotFound:
+      description: >-
+        withdrawal_not_found: no such withdrawal of this shop
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

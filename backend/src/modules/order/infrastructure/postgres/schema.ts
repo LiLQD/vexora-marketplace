@@ -30,6 +30,8 @@ export const orders = schema.table('orders', {
   completesAt: timestamp('completes_at', { withTimezone: true, precision: 3 }),
   /** Null for a shipped order whose items may still count as stock. */
   stockShippedAt: timestamp('stock_shipped_at', { withTimezone: true }),
+  /** Null for a completed order whose seller may not have the money yet. */
+  sellerCreditedAt: timestamp('seller_credited_at', { withTimezone: true }),
 });
 
 export const items = schema.table(

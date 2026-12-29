@@ -1,3 +1,4 @@
+import { Batch } from '../../../shared/schedule/batch.js';
 import type { Stock } from '../domain/checkout.js';
 import type { OrderRepository } from '../domain/order.js';
 import { discardOrder, returnStock } from './return-stock.js';
@@ -42,54 +43,35 @@ export class CleanUpOrders {
 
   /** Handles one batch. Stops between or during orders when `stop` is aborted. */
   async run(stop: AbortSignal): Promise<CleanupResult> {
-    const soon = () => AbortSignal.any([stop, AbortSignal.timeout(5_000)]);
-    const stale = await this.orders.findStale(BATCH, soon());
+    const batch = new Batch(stop);
+    const stale = await this.orders.findStale(BATCH, batch.soon());
     const { overdue, unfinished, unreleased, unshipped, unconfirmed } = stale;
-    const failures: unknown[] = [];
-    /** One order that fails must not keep the others waiting. Returns how many were changed. */
-    const each = async (
-      ids: string[],
-      work: (id: string, signal: AbortSignal) => Promise<boolean>,
-    ) => {
-      let changed = 0;
-      for (const id of ids) {
-        if (stop.aborted) break;
-        try {
-          if (await work(id, soon())) changed++;
-        } catch (error) {
-          if (!stop.aborted) failures.push(error);
-        }
-      }
-      return changed;
-    };
 
-    const expired = await each(overdue, async (id, signal) => {
+    const expired = await batch.each(overdue, async (id, signal) => {
       // It may have been paid since it was found.
       if ((await this.orders.cancel(id, 'expired', signal)) !== 'cancelled') return false;
       await returnStock(this.orders, this.stock, id, signal);
       return true;
     });
-    const removed = await each(unfinished, async (id, signal) => {
+    const removed = await batch.each(unfinished, async (id, signal) => {
       // Its request may have come back, and finished it.
       if ((await this.orders.moveTo(id, 'abandoned', signal)) !== 'abandoned') return false;
       await discardOrder(this.orders, this.stock, id, signal);
       return true;
     });
-    const released = await each(unreleased, async (id, signal) => {
+    const released = await batch.each(unreleased, async (id, signal) => {
       await returnStock(this.orders, this.stock, id, signal);
-      return true;
     });
-    const shipped = await each(unshipped, async (id, signal) => {
+    const shipped = await batch.each(unshipped, async (id, signal) => {
       await shipStock(this.orders, this.stock, id, signal);
-      return true;
     });
-    const completed = await each(
+    const completed = await batch.each(
       unconfirmed,
       async (id, signal) => (await this.orders.moveTo(id, 'completed', signal)) === 'completed',
     );
     const isFull = Object.values(stale).some(({ length }) => length === BATCH);
     // After a failure the same orders would come back at once.
-    const more = isFull && failures.length === 0;
-    return { expired, removed, released, shipped, completed, failures, more };
+    const more = isFull && batch.failures.length === 0;
+    return { expired, removed, released, shipped, completed, failures: batch.failures, more };
   }
 }

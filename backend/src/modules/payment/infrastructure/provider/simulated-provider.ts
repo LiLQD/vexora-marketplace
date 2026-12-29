@@ -3,6 +3,10 @@ import { AppError } from '../../../../shared/errors/app-error.js';
 import { parseFlatObject } from '../../../../shared/http/json-body.js';
 import { vnd } from '../../../../shared/money/vnd.js';
 import type { Debt, PaymentProvider, Report } from '../../domain/payment.js';
+import type { Bank, Payout } from '../../domain/wallet.js';
+
+/** The one account that the simulated bank does not know, to try out a rejection. */
+export const UNKNOWN_ACCOUNT = '0000000000';
 
 /** Older messages are refused, so that a stolen one cannot be sent again later. */
 const TOLERANCE_SECONDS = 300;
@@ -20,7 +24,7 @@ export const signatureOf = (secret: string, body: Uint8Array, now = Date.now()):
  * Stands in for a bank or wallet. It is no part of the API: `make pay` plays its
  * role, and signs its messages with the shared secret like a real one would.
  */
-export class SimulatedProvider implements PaymentProvider {
+export class SimulatedProvider implements PaymentProvider, Bank {
   constructor(private readonly secret: string | undefined) {}
 
   read(body: Uint8Array, signature = ''): Report {
@@ -58,6 +62,12 @@ export class SimulatedProvider implements PaymentProvider {
    */
   async refund(_debt: Debt, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
+  }
+
+  /** Like refund(). A real bank gets the withdrawal's ID as the key. */
+  async payOut({ account }: Payout, signal: AbortSignal): Promise<'paid' | 'rejected'> {
+    signal.throwIfAborted();
+    return account.accountNumber === UNKNOWN_ACCOUNT ? 'rejected' : 'paid';
   }
 
   private isGenuine(body: Uint8Array, signature: string): boolean {
