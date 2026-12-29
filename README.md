@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart and order them, one shop at a time. Unpaid orders can be cancelled and expire. Payments do not exist yet.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart and order them, one shop at a time. Unpaid orders can be cancelled and expire. Sellers can pack and ship paid orders, but payments do not exist yet, so no order reaches them.
 
 ## Prerequisites
 
@@ -117,6 +117,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Roadmap](docs/order-roadmap.md)
 - [Checkout](docs/checkout.md)
 - [Cancelling and expiry](docs/order-cancellation.md)
+- [Fulfilment](docs/order-fulfilment.md)
 
 ## Architecture decisions
 
@@ -143,6 +144,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Cart without reservations](docs/adr/021-cart.md)
 - [Checkout across modules](docs/adr/022-checkout.md)
 - [Cancelling and expiry](docs/adr/023-order-expiry.md)
+- [Fulfilment](docs/adr/024-order-fulfilment.md)
 
 ## Evolution log
 
@@ -168,3 +170,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Cart: the fourth module, with current prices, exact totals, and quantities that can be sent twice.
 - Checkout: orders that survive a crash after any step, without a transaction across modules, and are placed once per `Idempotency-Key`.
 - Order cancelling and expiry: unpaid and unfinished orders give their stock back, also after a crash halfway.
+- Order fulfilment: sellers ship paid orders, which leave the stock exactly once, and buyers confirm the arrival. This completes the order module for v1.

@@ -46,4 +46,4 @@ Run the first command again with the same `KEY`: it returns the same order.
 
 - Orders stay in `pending_payment` until the `payment` module exists.
 - There are no shipping fees, and addresses are free text.
-- Sellers cannot see their orders yet. That is feature 3.
+- Sellers see an order [once it is paid](order-fulfilment.md).
