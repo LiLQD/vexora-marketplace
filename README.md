@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart and order them, one shop at a time. Unpaid orders can be cancelled and expire. Sellers can pack and ship paid orders, but payments do not exist yet, so no order reaches them.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart and order them, one shop at a time. Unpaid orders can be cancelled and expire. Buyers pay through a simulated provider, and sellers pack and ship paid orders. Refunds do not exist yet.
 
 ## Prerequisites
 
@@ -30,6 +30,7 @@ make contract-test  # Check the HTTP API from outside; see contract-tests/README
 make migrate        # Apply pending migrations to DATABASE_URL
 make first-admin EMAIL=you@example.com  # Make a verified account the first admin
 make run            # Start the API in watch mode
+make pay PAYMENT=... AMOUNT=...  # Play the payment provider; see docs/paying.md
 make down           # Stop services; preserve named volumes
 ```
 
@@ -52,13 +53,14 @@ curl -i -H 'X-Request-ID: local-check' http://127.0.0.1:8080/healthz
 | `SHUTDOWN_TIMEOUT` | `10s` | Positive duration for draining active requests, such as `5s` or `1m30s` |
 | `DATABASE_URL` | required | PostgreSQL connection URI; local example in `.env.example` |
 | `DATABASE_MAX_CONNS` | `10` | Connection pool maximum, 1–100 |
+| `PAYMENT_WEBHOOK_SECRET` | required | Shared with the payment provider, at least 32 characters; local example in `.env.example` |
 
 SMTP settings are described in [email verification](docs/email-verification.md).
 
 API configuration comes from exported environment variables; `make run` does not load `.env`. For example:
 
 ```sh
-# DATABASE_URL must already be exported (see registration setup).
+# DATABASE_URL and PAYMENT_WEBHOOK_SECRET must already be exported (see local setup).
 HTTP_ADDR=127.0.0.1:9000 LOG_LEVEL=DEBUG SHUTDOWN_TIMEOUT=5s make run
 ```
 
@@ -119,6 +121,11 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Cancelling and expiry](docs/order-cancellation.md)
 - [Fulfilment](docs/order-fulfilment.md)
 
+## Payment
+
+- [Roadmap](docs/payment-roadmap.md)
+- [Paying](docs/paying.md)
+
 ## Architecture decisions
 
 - [Money as int64 in VND](docs/adr/001-money-as-int64.md)
@@ -145,6 +152,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Checkout across modules](docs/adr/022-checkout.md)
 - [Cancelling and expiry](docs/adr/023-order-expiry.md)
 - [Fulfilment](docs/adr/024-order-fulfilment.md)
+- [Paying through a provider](docs/adr/025-payments.md)
 
 ## Evolution log
 
@@ -171,3 +179,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Checkout: orders that survive a crash after any step, without a transaction across modules, and are placed once per `Idempotency-Key`.
 - Order cancelling and expiry: unpaid and unfinished orders give their stock back, also after a crash halfway.
 - Order fulfilment: sellers ship paid orders, which leave the stock exactly once, and buyers confirm the arrival. This completes the order module for v1.
+- Paying: signed messages from a simulated provider confirm an order once, and money that cannot pay for it is never lost.

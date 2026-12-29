@@ -10,7 +10,7 @@ Status: Approved on 2026-12-29. Each feature needs its own plan and approval.
 
 Not included in v1: vouchers, shipping fees, saved addresses, partial cancellations, and returns.
 
-`payment` comes after this module. It confirms paid orders and handles refunds.
+The [payment](payment-roadmap.md) module confirms paid orders and handles refunds.
 
 ## Order states
 
@@ -26,6 +26,5 @@ Every other change is refused. Before payment an order is cancelled; afterwards 
 
 ## Left open
 
-- `payment` must check `expires_at`, and return money that arrives for a cancelled order ([ADR 023](adr/023-order-expiry.md)).
-- `payment` must mark an order as refunded before it releases the stock, and repair a crash between the two. The cleanup only does that for cancelled orders ([ADR 024](adr/024-order-fulfilment.md)).
+- Payment feature 2 must mark an order as refunded before it releases the stock, and repair a crash between the two. The cleanup only does that for cancelled orders ([ADR 024](adr/024-order-fulfilment.md)).
 - Sellers should be paid for completed orders only.
