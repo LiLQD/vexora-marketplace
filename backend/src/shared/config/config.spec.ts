@@ -14,6 +14,7 @@ const defaults = {
     startTls: false,
     credentials: undefined,
   },
+  payments: { webhookSecret: undefined },
 };
 const remoteSmtp = {
   SMTP_ADDR: 'smtp.example.com:587',
@@ -61,6 +62,11 @@ describe('loadConfig', () => {
       'compound duration',
       { SHUTDOWN_TIMEOUT: '1m1.5s' },
       { ...defaults, shutdownTimeoutMs: 61_500 },
+    ],
+    [
+      'payment secret',
+      { PAYMENT_WEBHOOK_SECRET: 'x'.repeat(32) },
+      { ...defaults, payments: { webhookSecret: 'x'.repeat(32) } },
     ],
     ['milliseconds', { SHUTDOWN_TIMEOUT: '250ms' }, { ...defaults, shutdownTimeoutMs: 250 }],
   ])('accepts %s', (_name, env, expected) => {

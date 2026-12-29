@@ -10,7 +10,8 @@ function isJson(contentType: string | undefined): boolean {
   }
 }
 
-function readBody(request: IncomingMessage, limit: number): Promise<Buffer> {
+/** Reads the exact bytes of a request body. */
+export function readBody(request: IncomingMessage, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;

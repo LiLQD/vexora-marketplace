@@ -8,6 +8,10 @@ import { createLogger } from './shared/logging/logger.js';
 
 async function run(): Promise<void> {
   const config = loadConfig(process.env);
+  // Commands and tests do without it, but the API must be able to take payments.
+  if (config.payments.webhookSecret === undefined) {
+    throw new Error('invalid configuration: PAYMENT_WEBHOOK_SECRET is required');
+  }
   const logger = createLogger(config.logLevel);
   // once(): a second signal terminates the process immediately.
   const stopRequested = new Promise<void>((resolve) => {

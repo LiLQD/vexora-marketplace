@@ -21,6 +21,8 @@ export const SHOP_STATUSES = [
   'refunded',
 ] as const satisfies readonly OrderStatus[];
 export type ShopStatus = (typeof SHOP_STATUSES)[number];
+export const isPaid = (state: OrderState): state is ShopStatus =>
+  SHOP_STATUSES.some((known) => known === state);
 
 /** What a seller reports about an order, in this order. */
 export const FULFILMENT_STEPS = [

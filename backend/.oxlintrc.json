@@ -18,11 +18,13 @@
               "**/catalog/**",
               "**/cart/**",
               "**/order/**",
+              "**/payment/**",
               "!**/iam/index.js",
               "!**/vendor/index.js",
               "!**/catalog/index.js",
               "!**/cart/index.js",
-              "!**/order/index.js"
+              "!**/order/index.js",
+              "!**/payment/index.js"
             ],
             "message": "Import another module only through its index.ts."
           }
@@ -32,7 +34,7 @@
   },
   "overrides": [
     {
-      "files": ["src/first-admin.ts"],
+      "files": ["src/first-admin.ts", "src/pay.ts"],
       "rules": {
         "no-restricted-imports": "off"
       }
