@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { AppError } from '../../../../shared/errors/app-error.js';
 import { parseFlatObject } from '../../../../shared/http/json-body.js';
 import { vnd } from '../../../../shared/money/vnd.js';
-import type { PaymentProvider, Report } from '../../domain/payment.js';
+import type { Debt, PaymentProvider, Report } from '../../domain/payment.js';
 
 /** Older messages are refused, so that a stolen one cannot be sent again later. */
 const TOLERANCE_SECONDS = 300;
@@ -50,6 +50,14 @@ export class SimulatedProvider implements PaymentProvider {
       outcome: status,
       amount: vnd(amount),
     };
+  }
+
+  /**
+   * Accepts every refund at once, because there is no real money. A real provider
+   * gets the payment's ID as the key that makes a repeated request harmless.
+   */
+  async refund(_debt: Debt, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
   }
 
   private isGenuine(body: Uint8Array, signature: string): boolean {

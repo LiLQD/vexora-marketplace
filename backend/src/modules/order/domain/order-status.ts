@@ -51,6 +51,15 @@ const NEXT: Record<OrderState, readonly OrderState[]> = {
   refunded: [],
 };
 
+export type RefundReason = 'buyer' | 'seller';
+/** Buyers can change their mind until the seller starts to work. */
+const REFUNDABLE: Record<RefundReason, readonly OrderState[]> = {
+  buyer: ['confirmed'],
+  seller: ['confirmed', 'packing'],
+};
+export const canRefund = (state: OrderState, reason: RefundReason): boolean =>
+  REFUNDABLE[reason].includes(state) && canMove(state, 'refunded');
+
 export const canMove = (from: OrderState, to: OrderState): boolean => NEXT[from].includes(to);
 
 export const isPlaced = (state: OrderState): state is OrderStatus =>

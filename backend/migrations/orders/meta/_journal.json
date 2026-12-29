@@ -4,6 +4,7 @@
   "entries": [
     { "idx": 0, "version": "7", "when": 1, "tag": "00001_orders", "breakpoints": true },
     { "idx": 1, "version": "7", "when": 2, "tag": "00002_order_expiry", "breakpoints": true },
-    { "idx": 2, "version": "7", "when": 3, "tag": "00003_order_fulfilment", "breakpoints": true }
+    { "idx": 2, "version": "7", "when": 3, "tag": "00003_order_fulfilment", "breakpoints": true },
+    { "idx": 3, "version": "7", "when": 4, "tag": "00004_order_refund", "breakpoints": true }
   ]
 }

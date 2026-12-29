@@ -75,9 +75,13 @@ export class OrderModule {
         },
         {
           provide: OrderPayments,
-          useFactory: (orders: PostgresOrderRepository, views: ViewOrders) =>
-            new OrderPayments(orders, views),
-          inject: [PostgresOrderRepository, ViewOrders],
+          useFactory: (
+            orders: PostgresOrderRepository,
+            views: ViewOrders,
+            sales: FulfilOrders,
+            stock: StockReservations,
+          ) => new OrderPayments(orders, views, sales, stock),
+          inject: [PostgresOrderRepository, ViewOrders, FulfilOrders, StockReservations],
         },
         {
           provide: CleanUpOrders,

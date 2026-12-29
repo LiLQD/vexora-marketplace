@@ -7,7 +7,7 @@ import { paymentNotFound } from './view-payments.js';
 /** Handles a message from the payment provider, which may arrive late, twice, or out of order. */
 export class ReceivePayment {
   constructor(
-    private readonly provider: PaymentProvider,
+    private readonly provider: Pick<PaymentProvider, 'read'>,
     private readonly payments: Pick<PaymentRepository, 'record' | 'settle'>,
     private readonly orders: Pick<Orders, 'confirm'>,
   ) {}

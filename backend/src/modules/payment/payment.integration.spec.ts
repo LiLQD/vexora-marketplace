@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client, Pool } from 'pg';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../../app.module.js';
 import { createApp } from '../../app.js';
 import { loadConfig } from '../../shared/config/config.js';
@@ -12,11 +12,12 @@ import { createLogger } from '../../shared/logging/logger.js';
 import { OrderPayments } from '../order/index.js';
 import { CleanUpPayments } from './application/clean-up-payments.js';
 import { ReceivePayment } from './application/receive-payment.js';
+import { RefundOrder } from './application/refund-order.js';
 import { StartPayment } from './application/start-payment.js';
 import { ViewPayments } from './application/view-payments.js';
 import { PaymentCleanupTimer } from './delivery/schedule/payment-cleanup.timer.js';
 import { PostgresPaymentRepository } from './infrastructure/postgres/postgres-payment.repository.js';
-import { signatureOf } from './infrastructure/provider/simulated-provider.js';
+import { signatureOf, SimulatedProvider } from './infrastructure/provider/simulated-provider.js';
 
 const SECRET = 'a secret of at least 32 characters';
 let container: StartedPostgreSqlContainer;
@@ -28,6 +29,8 @@ let views: ViewPayments;
 let payments: PostgresPaymentRepository;
 let cleanup: CleanUpPayments;
 let orders: OrderPayments;
+let refunds: RefundOrder;
+let provider: SimulatedProvider;
 
 const newApp = (url: string) => {
   const logger = createLogger('info', { write: () => undefined });
@@ -50,6 +53,8 @@ beforeAll(async () => {
   payments = app.get(PostgresPaymentRepository, { strict: false });
   cleanup = app.get(CleanUpPayments, { strict: false });
   orders = app.get(OrderPayments, { strict: false });
+  refunds = app.get(RefundOrder, { strict: false });
+  provider = app.get(SimulatedProvider, { strict: false });
   // The tests decide when the cleanup runs.
   await app.get(PaymentCleanupTimer, { strict: false }).onModuleDestroy();
 }, 90_000);
@@ -72,19 +77,25 @@ const outcomeOf = (work: Promise<unknown>) =>
 
 /** An unpaid order. Its items do not matter here, except that every order has some. */
 async function newOrder(expires = '30 minutes') {
-  const buyer = randomUUID();
+  const [buyer, seller] = [randomUUID(), randomUUID()];
+  const shop = await admin.query<{ id: string }>(
+    `INSERT INTO vendor.shops
+       (owner_id, name, slug, description, status, submitted_at, approved_at, created_at, updated_at)
+     VALUES ($1, 'Shop', $2, 'x', 'approved', now(), now(), now(), now()) RETURNING id`,
+    [seller, `s-${seller}`],
+  );
   const { rows } = await admin.query<{ id: string }>(
     `WITH added AS (
        INSERT INTO orders.orders
          (buyer_id, idempotency_key, status, shop_id, shop_name, shop_slug, recipient_name,
           recipient_phone, recipient_address, total, created_at, updated_at, expires_at)
-       VALUES ($1, 'x', 'pending_payment', gen_random_uuid(), 'x', 'x', 'x', 'x', 'x', $2, now(),
+       VALUES ($1, 'x', 'pending_payment', $4, 'x', 'x', 'x', 'x', 'x', $2, now(),
          now(), now() + $3::interval) RETURNING id)
      INSERT INTO orders.items SELECT id, gen_random_uuid(), 0, 'x', $2, 1 FROM added
      RETURNING order_id AS id`,
-    [buyer, TOTAL, expires],
+    [buyer, TOTAL, expires, shop.rows[0]!.id],
   );
-  return { id: rows[0]!.id, buyer };
+  return { id: rows[0]!.id, buyer, seller };
 }
 type Order = Awaited<ReturnType<typeof newOrder>>;
 const start = ({ id, buyer }: Order, key: string = randomUUID()) =>
@@ -113,6 +124,7 @@ const cancelOrder = ({ id }: Order) =>
   );
 const statusOf = async ({ buyer }: Order, paymentId: string) =>
   (await views.find(buyer, paymentId, soon())).status;
+const nothing = { settled: 0, decided: 0, refunded: 0, failures: [], more: false };
 const clean = () => cleanup.run(new AbortController().signal);
 
 /** Makes the next call fail, with or without its effect, like a crash or a lost answer. */
@@ -127,7 +139,7 @@ function breakOnce(target: object, method: string, when: 'before' | 'after') {
 
 it('has its own schema without foreign keys, and needs it at startup', async () => {
   await migrateUp(container.getConnectionUri());
-  expect((await admin.query('SELECT 1 FROM payments.drizzle_migrations')).rowCount).toBe(1);
+  expect((await admin.query('SELECT 1 FROM payments.drizzle_migrations')).rowCount).toBe(2);
   const keys = await admin.query(
     `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'payments'::regnamespace`,
   );
@@ -189,7 +201,7 @@ describe('starting payments with PostgreSQL', () => {
     const [one, other] = [await newOrder(), await newOrder()];
     const key = randomUUID();
     await start(one, key);
-    const reused = start({ id: other.id, buyer: one.buyer }, key);
+    const reused = start({ ...other, buyer: one.buyer }, key);
     expect(await outcomeOf(reused)).toBe('idempotency_key_reused');
   });
 });
@@ -312,13 +324,15 @@ describe('receiving payments with PostgreSQL', () => {
         crash();
         expect(await outcomeOf(report(id, { transaction }))).toBe('crash');
         expect(await statusOf(order, id)).toBe('received');
-        expect((await payments.findUnsettled(10, soon())).map((found) => found.id)).toEqual([id]);
+        expect(
+          (await payments.findUnfinished(10, soon())).received.map((found) => found.id),
+        ).toEqual([id]);
         await Promise.all([
           repair !== 'message' && clean(),
           repair !== 'cleanup' && report(id, { transaction }),
         ]);
         expect([await statusOf(order, id), await orderState(order)]).toEqual(['paid', 'confirmed']);
-        expect(await clean()).toEqual({ settled: 0, failures: [], more: false });
+        expect(await clean()).toEqual(nothing);
       }
     }
     // The order was cancelled before the cleanup came.
@@ -329,5 +343,235 @@ describe('receiving payments with PostgreSQL', () => {
     await cancelOrder(order);
     await clean();
     expect(await statusOf(order, id)).toBe('refund_due');
+  });
+});
+
+describe('refunds with PostgreSQL', () => {
+  // Earlier tests leave money that must go back.
+  beforeEach(async () => {
+    await clean();
+  });
+  async function paidOrder(state: 'confirmed' | 'packing' | 'shipping' = 'confirmed') {
+    const order = await newOrder();
+    const { id: payment } = await start(order);
+    await report(payment);
+    await admin.query('UPDATE orders.orders SET status = $2 WHERE id = $1', [order.id, state]);
+    return { ...order, payment };
+  }
+  const refund = (by: 'buyer' | 'seller', order: Order) =>
+    by === 'buyer'
+      ? refunds.byBuyer(order.buyer, order.id, soon())
+      : refunds.bySeller(order.seller, order.id, soon());
+  const states = async (order: Order & { payment: string }) => [
+    await statusOf(order, order.payment),
+    await orderState(order),
+  ];
+
+  it('refund once, however often and by whom it is asked', async () => {
+    const send = vi.spyOn(provider, 'refund');
+    const order = await paidOrder();
+    const both = await many(10, (i) => refund(i % 2 ? 'buyer' : 'seller', order));
+    for (const payment of both) {
+      expect(payment).toMatchObject({ id: order.payment, status: 'refund_due' });
+    }
+    expect(await states(order)).toEqual(['refund_due', 'refunded']);
+    expect(send).not.toHaveBeenCalled();
+    expect(await clean()).toEqual({ ...nothing, refunded: 1 });
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]![0]).toMatchObject({ paymentId: order.payment, amount: TOTAL });
+    expect(await refund('buyer', order)).toMatchObject({ status: 'refunded' });
+    expect(await clean()).toEqual(nothing);
+    expect(await states(order)).toEqual(['refunded', 'refunded']);
+    // An old message from the provider brings nothing back.
+    await report(order.payment, { status: 'failed' });
+    expect(await outcomeOf(report(order.payment))).toBe('transaction_conflict');
+    expect(await states(order)).toEqual(['refunded', 'refunded']);
+    expect(await outcomeOf(start(order))).toBe('order_not_payable');
+  });
+
+  it('are refused for strangers, and once it is too late', async () => {
+    const [unpaid, packing, shipping] = [
+      await newOrder(),
+      await paidOrder('packing'),
+      await paidOrder('shipping'),
+    ];
+    expect(await outcomeOf(refund('buyer', unpaid))).toBe('order_not_refundable');
+    expect(await outcomeOf(refund('seller', unpaid))).toBe('order_not_found');
+    for (const by of ['buyer', 'seller'] as const) {
+      const stranger = { ...packing, buyer: unpaid.buyer, seller: unpaid.seller };
+      expect(await outcomeOf(refund(by, stranger))).toBe('order_not_found');
+      expect(await outcomeOf(refund(by, shipping))).toBe('order_not_refundable');
+    }
+    expect(await outcomeOf(refund('buyer', packing))).toBe('order_not_refundable');
+    expect(await states(packing)).toEqual(['paid', 'packing']);
+    expect(await states(shipping)).toEqual(['paid', 'shipping']);
+
+    // The refused buyer does not get in the way of the seller.
+    for (let round = 0; round < 10; round++) {
+      const order = await paidOrder('packing');
+      const [buyer, seller] = await Promise.all([
+        outcomeOf(refund('buyer', order)),
+        outcomeOf(refund('seller', order)),
+      ]);
+      expect(seller).toBe('ok');
+      // The buyer may have come second, and then sees that it is refunded.
+      expect(['ok', 'order_not_refundable']).toContain(buyer);
+      expect(await states(order)).toEqual(['refund_due', 'refunded']);
+    }
+    await clean();
+  });
+
+  it('never keep the money of a refunded order, nor return that of a shipped one', async () => {
+    const all = await many(15, () => paidOrder('packing'));
+    const ship = ({ id }: Order) =>
+      admin.query(
+        `UPDATE orders.orders SET status = 'shipping' WHERE id = $1
+        AND status = 'packing'`,
+        [id],
+      );
+    await Promise.all([
+      ...all.flatMap((order) => [outcomeOf(refund('seller', order)), ship(order)]),
+      clean(),
+      clean(),
+    ]);
+    await clean();
+    for (const order of all) {
+      const [payment, state] = await states(order);
+      expect(payment).toBe(state === 'refunded' ? 'refunded' : 'paid');
+      expect(['refunded', 'shipping']).toContain(state);
+    }
+  });
+
+  it('return late, wrong, and additional money without being asked', async () => {
+    const send = vi.spyOn(provider, 'refund');
+    const order = await newOrder();
+    const wrong = (await start(order)).id;
+    await report(wrong, { amount: 1 });
+    const failed = (await start(order)).id;
+    await report(failed, { status: 'failed' });
+    const paid = (await start(order)).id;
+    await report(paid);
+    await report(failed);
+    // Nobody asked for these, so the order itself can still be refunded.
+    for (const result of await many(3, clean)) expect(result.failures).toEqual([]);
+    expect([await statusOf(order, wrong), await statusOf(order, failed)]).toEqual([
+      'refunded',
+      'refunded',
+    ]);
+    expect(await statusOf(order, paid)).toBe('paid');
+    const sent = new Map(send.mock.calls.map(([debt]) => [debt.paymentId, debt.amount]));
+    expect(sent).toEqual(
+      new Map([
+        [wrong, 1],
+        [failed, TOTAL],
+      ]),
+    );
+    await refund('buyer', order);
+    expect(await statusOf(order, paid)).toBe('refund_due');
+    await clean();
+  });
+
+  it('return money that arrives for an order that was refunded', async () => {
+    const order = await newOrder();
+    const failed = (await start(order)).id;
+    await report(failed, { status: 'failed' });
+    const paid = (await start(order)).id;
+    await report(paid);
+    await refund('buyer', order);
+    await report(failed);
+    expect(await statusOf(order, failed)).toBe('refund_due');
+    expect(await orderState(order)).toBe('refunded');
+    expect(await clean()).toEqual({ ...nothing, refunded: 2 });
+  });
+
+  it('are finished after a crash at any step', async () => {
+    const crashes = [
+      () => breakOnce(payments, 'requestRefund', 'after'),
+      () => breakOnce(orders, 'refund', 'before'),
+      () => breakOnce(orders, 'refund', 'after'),
+      () => breakOnce(payments, 'decideRefund', 'before'),
+    ];
+    for (const crash of crashes) {
+      for (const repair of ['cleanup', 'request', 'both']) {
+        const order = await paidOrder('packing');
+        crash();
+        expect(await outcomeOf(refund('seller', order))).toBe('crash');
+        expect(await statusOf(order, order.payment)).toBe('refunding');
+        await Promise.all([
+          repair !== 'request' && clean(),
+          repair !== 'cleanup' && refund('seller', order),
+        ]);
+        await clean();
+        expect(await states(order)).toEqual(['refunded', 'refunded']);
+      }
+    }
+    // The order was shipped before the cleanup came.
+    const shipped = await paidOrder('packing');
+    breakOnce(orders, 'refund', 'before');
+    expect(await outcomeOf(refund('seller', shipped))).toBe('crash');
+    await admin.query(`UPDATE orders.orders SET status = 'shipping' WHERE id = $1`, [shipped.id]);
+    expect(await clean()).toEqual({ ...nothing, decided: 1 });
+    expect(await states(shipped)).toEqual(['paid', 'shipping']);
+    // The money arrived, but the order was not told before the refund.
+    const order = await newOrder();
+    const { id } = await start(order);
+    breakOnce(payments, 'settle', 'before');
+    expect(await outcomeOf(report(id))).toBe('crash');
+    expect(await refund('buyer', order)).toMatchObject({ id, status: 'refund_due' });
+    await clean();
+  });
+
+  it('keep the first request, and take no other money while it waits', async () => {
+    const order = await newOrder();
+    const failed = (await start(order)).id;
+    await report(failed, { status: 'failed' });
+    const { id } = await start(order);
+    await report(id);
+    await admin.query(`UPDATE orders.orders SET status = 'packing' WHERE id = $1`, [order.id]);
+    breakOnce(orders, 'refund', 'before');
+    expect(await outcomeOf(refund('seller', order))).toBe('crash');
+    await report(failed);
+    expect(await statusOf(order, failed)).toBe('refund_due');
+    // A late answer to a buyer does not decide about the seller's request.
+    await payments.decideRefund(id, 'buyer', 'paid', soon());
+    expect(await statusOf(order, id)).toBe('refunding');
+    // The buyer could not refund this order, but finishes what the seller asked for.
+    expect(await refund('buyer', order)).toMatchObject({ id, refundBy: 'seller' });
+    expect(await orderState(order)).toBe('refunded');
+  });
+
+  it('are not changed by late answers, which would return money twice', async () => {
+    const [kept, order] = [await paidOrder(), await paidOrder()];
+    await payments.markRefunded(kept.payment, soon());
+    expect(await statusOf(kept, kept.payment)).toBe('paid');
+    await refund('buyer', order);
+    await clean();
+    for (const to of ['refund_due', 'paid'] as const) {
+      await payments.decideRefund(order.payment, 'buyer', to, soon());
+    }
+    expect(await states(order)).toEqual(['refunded', 'refunded']);
+    expect(await clean()).toEqual(nothing);
+  });
+
+  it('are refused for an order that only got the wrong amount', async () => {
+    const order = await newOrder();
+    await report((await start(order)).id, { amount: 1 });
+    expect(await outcomeOf(refund('buyer', order))).toBe('order_not_refundable');
+    expect(await orderState(order)).toBe('pending_payment');
+  });
+
+  it('repeat the same request to the provider until it is recorded', async () => {
+    const order = await paidOrder();
+    await refund('buyer', order);
+    const send = vi.spyOn(provider, 'refund').mockRejectedValueOnce(new Error('provider down'));
+    expect((await clean()).failures).toHaveLength(1);
+    expect(await statusOf(order, order.payment)).toBe('refund_due');
+    breakOnce(payments, 'markRefunded', 'before');
+    expect((await clean()).failures).toHaveLength(1);
+    expect(await statusOf(order, order.payment)).toBe('refund_due');
+    expect(await clean()).toEqual({ ...nothing, refunded: 1 });
+    const debts = send.mock.calls.map(([debt]) => debt);
+    expect(debts).toHaveLength(3);
+    expect(new Set(debts.map((debt) => JSON.stringify(debt))).size).toBe(1);
   });
 });

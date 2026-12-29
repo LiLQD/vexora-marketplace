@@ -108,7 +108,7 @@ describe('orders', () => {
     assert.match(order.id, UUID_V4);
     const summary = {
       id: order.id, status: 'pending_payment', shop: { name: 'Shop order-one', slug: 'order-one' }, total: 303_000, created_at: order.created_at,
-      expires_at: order.expires_at, completes_at: null, cancel_reason: null,
+      expires_at: order.expires_at, completes_at: null, cancel_reason: null, refund_reason: null,
     };
     const minutes = (Date.parse(order.expires_at) - Date.parse(order.created_at)) / 60_000;
     assert.ok(minutes >= 30 && minutes < 31, String(minutes));
@@ -211,7 +211,7 @@ describe('orders', () => {
 
     await pay(buyer, order.id);
     assertError(await cancel(buyer, order.id), 409, 'order_not_cancellable');
-    const summary = { id: order.id, status: 'confirmed', total: 20_000, created_at: order.created_at, completes_at: null };
+    const summary = { id: order.id, status: 'confirmed', total: 20_000, created_at: order.created_at, completes_at: null, refund_reason: null };
     const sold = { ...summary, items: order.items, recipient: RECIPIENT };
     assert.deepEqual((await listSold(owner)).json, { orders: [summary], next_cursor: null });
     assert.deepEqual((await viewSold(owner, order.id)).json, sold);

@@ -1,6 +1,6 @@
 import { pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { vndColumn } from '../../../../shared/database/vnd-column.js';
-import type { PaymentStatus } from '../../domain/payment.js';
+import type { PaymentStatus, Requester } from '../../domain/payment.js';
 
 // Describes migrations/payments for typed queries; the SQL files define the schema.
 export const payments = pgSchema('payments').table('payments', {
@@ -14,6 +14,7 @@ export const payments = pgSchema('payments').table('payments', {
   status: text('status').$type<PaymentStatus>().notNull(),
   transactionId: text('transaction_id'),
   receivedAmount: vndColumn('received_amount'),
+  refundBy: text('refund_by').$type<Requester>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
 });

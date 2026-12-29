@@ -22,9 +22,8 @@ pending_payment -> confirmed -> packing -> shipping -> delivered -> completed
                           refunded
 ```
 
-Every other change is refused. Before payment an order is cancelled; afterwards it is refunded, until it ships. The internal states `placing` and `abandoned` come before `pending_payment` and are never shown ([ADR 022](adr/022-checkout.md)).
+Every other change is refused. Before payment an order is cancelled; afterwards it is [refunded](refunds.md), until it ships. The internal states `placing` and `abandoned` come before `pending_payment` and are never shown ([ADR 022](adr/022-checkout.md)).
 
 ## Left open
 
-- Payment feature 2 must mark an order as refunded before it releases the stock, and repair a crash between the two. The cleanup only does that for cancelled orders ([ADR 024](adr/024-order-fulfilment.md)).
 - Sellers should be paid for completed orders only.

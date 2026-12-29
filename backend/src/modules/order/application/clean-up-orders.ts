@@ -10,7 +10,7 @@ export type CleanupResult = {
   expired: number;
   /** Orders that never held their stock, or whose request never came back. */
   removed: number;
-  /** Cancelled orders whose stock was still held. */
+  /** Cancelled or refunded orders whose stock was still held. */
   released: number;
   /** Shipped orders whose items still counted as stock. */
   shipped: number;

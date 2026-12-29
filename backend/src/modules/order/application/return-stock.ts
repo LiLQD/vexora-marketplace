@@ -15,7 +15,7 @@ export async function discardOrder(
   await orders.deleteAbandoned(orderId, signal);
 }
 
-/** Gives back what a cancelled order holds. The order remembers it, so that a failure is repaired. */
+/** Gives back what a cancelled or refunded order holds. The order remembers it, so that a failure is repaired. */
 export async function returnStock(
   orders: Pick<OrderRepository, 'markStockReleased'>,
   stock: Pick<Stock, 'release'>,
@@ -23,6 +23,6 @@ export async function returnStock(
   signal: AbortSignal,
 ): Promise<void> {
   const outcome = await stock.release(orderId, signal);
-  if (outcome !== 'released') throw new Error('a cancelled order was shipped');
+  if (outcome !== 'released') throw new Error('an order that ended was shipped');
   await orders.markStockReleased(orderId, signal);
 }

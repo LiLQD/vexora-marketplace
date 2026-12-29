@@ -29,6 +29,6 @@ Alternatives considered:
 
 Every amount that arrives for a known payment is recorded, including wrong amounts and second payments. The exception is a second transaction for the same payment: it is refused with 409, which the provider sees. A real provider that allows this needs a list of transactions.
 
-Until refunds exist, money in `refund_due` stays there.
+Money in `refund_due` goes back as described in [ADR 026](026-refunds.md).
 
 A lost message leaves a payment `pending`. Real providers repeat their messages for hours, and an adapter for one should also ask for the result.

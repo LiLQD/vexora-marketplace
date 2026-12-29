@@ -1,5 +1,5 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import {
   driverError,
   translateDatabaseError,
@@ -8,16 +8,26 @@ import {
 import type { Database, Transaction } from '../../../../shared/database/database.js';
 import { AppError } from '../../../../shared/errors/app-error.js';
 import type { Vnd } from '../../../../shared/money/vnd.js';
-import type { Payment, PaymentRepository, PaymentStatus, Report } from '../../domain/payment.js';
+import type {
+  Payment,
+  PaymentRepository,
+  PaymentStatus,
+  Report,
+  Requester,
+  Unfinished,
+} from '../../domain/payment.js';
 import { payments } from './schema.js';
 
 const now = sql`statement_timestamp()`;
+/** The states of the one payment that pays for an order. */
+const PAYING: readonly PaymentStatus[] = ['received', 'paid', 'refunding'];
 const columns = {
   id: payments.id,
   orderId: payments.orderId,
   amount: payments.amount,
   status: payments.status,
   receivedAmount: payments.receivedAmount,
+  refundBy: payments.refundBy,
   createdAt: payments.createdAt,
 };
 
@@ -48,9 +58,10 @@ export class PostgresPaymentRepository implements PaymentRepository, OnModuleIni
   ): Promise<Payment> {
     return this.translated('start payment', () =>
       this.database.transaction(signal, async (tx) => {
-        const useful: PaymentStatus[] = ['pending', 'received', 'paid'];
         const all = await lockPaymentsOf(tx, order.id);
-        const current = all.find(({ payment }) => useful.includes(payment.status))?.payment;
+        const current = all.find(
+          ({ payment }) => payment.status === 'pending' || PAYING.includes(payment.status),
+        )?.payment;
         if (current) return current;
         const [started] = await tx
           .insert(payments)
@@ -124,9 +135,7 @@ export class PostgresPaymentRepository implements PaymentRepository, OnModuleIni
               ? payment
               : ('transaction_conflict' as const);
           }
-          const isTaken = all.some(({ payment: { status } }) =>
-            ['received', 'paid'].includes(status),
-          );
+          const isTaken = all.some(({ payment: { status } }) => PAYING.includes(status));
           const status = isTaken || amount !== payment.amount ? 'refund_due' : 'received';
           return change({ status, transactionId, receivedAmount: amount });
         }),
@@ -149,17 +158,81 @@ export class PostgresPaymentRepository implements PaymentRepository, OnModuleIni
     );
   }
 
-  async findUnsettled(limit: number, signal: AbortSignal) {
-    return this.translated('find unsettled payments', () =>
-      this.database.transaction(signal, (tx): Promise<Payment[]> =>
+  async requestRefund(orderId: string, by: Requester, signal: AbortSignal) {
+    return this.translated('request refund', () =>
+      this.database.transaction(signal, async (tx): Promise<Payment | undefined> => {
+        const all = (await lockPaymentsOf(tx, orderId)).map(({ payment }) => payment);
+        const paying = all.find(({ status }) => PAYING.includes(status));
+        // Without a requester, the money went back because it never paid for the order.
+        if (!paying) return all.find(({ refundBy }) => refundBy !== null);
+        if (paying.status !== 'paid') return paying;
+        const [changed] = await tx
+          .update(payments)
+          .set({ status: 'refunding', refundBy: by, updatedAt: now })
+          .where(eq(payments.id, paying.id))
+          .returning(columns);
+        return changed;
+      }),
+    );
+  }
+
+  async decideRefund(
+    paymentId: string,
+    by: Requester,
+    to: 'refund_due' | 'paid',
+    signal: AbortSignal,
+  ) {
+    const isWaiting = and(
+      eq(payments.id, paymentId),
+      eq(payments.status, 'refunding'),
+      eq(payments.refundBy, by),
+    );
+    await this.translated('decide refund', () =>
+      this.database.transaction(signal, (tx) =>
         tx
-          .select(columns)
-          .from(payments)
-          // Written out rather than sent as a parameter, so that the partial index always matches.
-          .where(sql`${payments.status} = 'received'`)
-          .orderBy(payments.updatedAt)
-          .limit(limit),
+          .update(payments)
+          .set({ status: to, updatedAt: now, ...(to === 'paid' && { refundBy: null }) })
+          .where(isWaiting),
       ),
+    );
+  }
+
+  async markRefunded(paymentId: string, signal: AbortSignal) {
+    await this.translated('mark payment refunded', () =>
+      this.database.transaction(signal, (tx) =>
+        tx
+          .update(payments)
+          .set({ status: 'refunded', updatedAt: now })
+          .where(and(eq(payments.id, paymentId), eq(payments.status, 'refund_due'))),
+      ),
+    );
+  }
+
+  async findUnfinished(limit: number, signal: AbortSignal): Promise<Unfinished> {
+    return this.translated('find unfinished payments', () =>
+      this.database.transaction(signal, async (tx) => {
+        const oldest = (condition: SQL) =>
+          tx
+            .select({ payment: columns, transactionId: payments.transactionId })
+            .from(payments)
+            .where(condition)
+            .orderBy(payments.updatedAt)
+            .limit(limit);
+        // Written out rather than sent as parameters, so that the partial index always matches.
+        const received = await oldest(sql`${payments.status} = 'received'`);
+        const refunding = await oldest(sql`${payments.status} = 'refunding'`);
+        const owed = await oldest(sql`${payments.status} = 'refund_due'`);
+        return {
+          received: received.map(({ payment }) => payment),
+          refunding: refunding.map(({ payment }) => payment),
+          // A constraint guarantees both for money that arrived.
+          owed: owed.map(({ payment: { id, receivedAmount }, transactionId }) => ({
+            paymentId: id,
+            transactionId: transactionId!,
+            amount: receivedAmount!,
+          })),
+        };
+      }),
     );
   }
 

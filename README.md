@@ -2,7 +2,7 @@
 
 Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart and order them, one shop at a time. Unpaid orders can be cancelled and expire. Buyers pay through a simulated provider, and sellers pack and ship paid orders. Refunds do not exist yet.
+The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart and order them, one shop at a time. Unpaid orders can be cancelled and expire. Buyers pay through a simulated provider, and sellers pack and ship paid orders. Paid orders can be refunded until they ship.
 
 ## Prerequisites
 
@@ -125,6 +125,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 
 - [Roadmap](docs/payment-roadmap.md)
 - [Paying](docs/paying.md)
+- [Refunds](docs/refunds.md)
 
 ## Architecture decisions
 
@@ -153,6 +154,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Cancelling and expiry](docs/adr/023-order-expiry.md)
 - [Fulfilment](docs/adr/024-order-fulfilment.md)
 - [Paying through a provider](docs/adr/025-payments.md)
+- [Refunds](docs/adr/026-refunds.md)
 
 ## Evolution log
 
@@ -180,3 +182,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Order cancelling and expiry: unpaid and unfinished orders give their stock back, also after a crash halfway.
 - Order fulfilment: sellers ship paid orders, which leave the stock exactly once, and buyers confirm the arrival. This completes the order module for v1.
 - Paying: signed messages from a simulated provider confirm an order once, and money that cannot pay for it is never lost.
+- Refunds: an order is never both shipped and refunded, and a repeated refund cannot pay twice.

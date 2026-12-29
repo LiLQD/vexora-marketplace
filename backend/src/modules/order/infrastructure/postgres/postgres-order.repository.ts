@@ -21,9 +21,11 @@ import {
 } from '../../domain/order.js';
 import {
   canMove,
+  canRefund,
   isPlaced,
   type OrderState,
   type OrderStatus,
+  type RefundReason,
   SHOP_STATUSES,
   type ShopStatus,
 } from '../../domain/order-status.js';
@@ -32,7 +34,8 @@ import { items, orders } from './schema.js';
 const now = sql`statement_timestamp()`;
 // Written out rather than sent as parameters, so that the partial indexes always match.
 const isVisible = sql`${orders.status} NOT IN ('placing', 'abandoned')`;
-const isUnreleased = sql`${orders.status} = 'cancelled' AND ${orders.stockReleasedAt} IS NULL`;
+const isUnreleased = sql`${orders.status} IN ('cancelled', 'refunded')
+  AND ${orders.stockReleasedAt} IS NULL`;
 const isUnshipped = sql`${orders.status} IN ('shipping', 'delivered', 'completed')
   AND ${orders.stockShippedAt} IS NULL`;
 const summary = {
@@ -43,6 +46,7 @@ const summary = {
   expiresAt: orders.expiresAt,
   completesAt: orders.completesAt,
   cancelReason: orders.cancelReason,
+  refundReason: orders.refundReason,
 };
 
 export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
@@ -100,7 +104,11 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
     );
   }
 
-  async moveTo(orderId: string, to: Exclude<OrderState, 'cancelled'>, signal: AbortSignal) {
+  async moveTo(
+    orderId: string,
+    to: Exclude<OrderState, 'cancelled' | 'refunded'>,
+    signal: AbortSignal,
+  ) {
     const details = {
       ...(to === 'pending_payment' && {
         expiresAt: sql`${now} + make_interval(mins => ${PAYMENT_MINUTES})`,
@@ -116,11 +124,22 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
     return this.change(orderId, 'cancelled', { cancelReason }, signal);
   }
 
+  async refund(orderId: string, refundReason: RefundReason, signal: AbortSignal) {
+    const isAllowed = (from: OrderState) => canRefund(from, refundReason);
+    return this.change(orderId, 'refunded', { refundReason }, signal, isAllowed);
+  }
+
   private async change(
     orderId: string,
     to: OrderState,
-    details: { expiresAt?: SQL; completesAt?: SQL; cancelReason?: CancelReason },
+    details: {
+      expiresAt?: SQL;
+      completesAt?: SQL;
+      cancelReason?: CancelReason;
+      refundReason?: RefundReason;
+    },
     signal: AbortSignal,
+    isAllowed = (from: OrderState) => canMove(from, to),
   ): Promise<OrderState | undefined> {
     return this.translated('change order state', () =>
       this.database.transaction(signal, async (tx) => {
@@ -129,7 +148,7 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
           .from(orders)
           .where(eq(orders.id, orderId))
           .for('update');
-        if (!found || !canMove(found.status, to)) return found?.status;
+        if (!found || !isAllowed(found.status)) return found?.status;
         await tx
           .update(orders)
           .set({ ...details, status: to, updatedAt: now })

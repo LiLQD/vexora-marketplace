@@ -1,12 +1,13 @@
 import { lineTotal, type Order, type OrderSummary } from '../../domain/order.js';
 
-const base = ({ id, status, total, createdAt, completesAt }: OrderSummary) => ({
+const base = ({ id, status, total, createdAt, completesAt, refundReason }: OrderSummary) => ({
   id,
   status,
   total,
   created_at: createdAt,
   // It no longer matters once the order is completed.
   completes_at: status === 'delivered' ? completesAt : null,
+  refund_reason: refundReason,
 });
 const details = ({ items, recipient }: Order) => ({
   items: items.map((item) => ({
