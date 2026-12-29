@@ -4,6 +4,7 @@ import { CartModule } from './modules/cart/index.js';
 import { CatalogModule } from './modules/catalog/index.js';
 import { IamModule } from './modules/iam/index.js';
 import { OrderModule } from './modules/order/index.js';
+import { PaymentModule } from './modules/payment/index.js';
 import { VendorModule } from './modules/vendor/index.js';
 import type { Config } from './shared/config/config.js';
 import { DatabaseModule } from './shared/database/database.module.js';
@@ -17,6 +18,7 @@ export class AppModule {
     const vendor = VendorModule.forRoot(iam);
     const catalog = CatalogModule.forRoot(iam, vendor);
     const cart = CartModule.forRoot(iam, catalog);
+    const order = OrderModule.forRoot({ iam, vendor, catalog, cart });
     return {
       module: AppModule,
       imports: [
@@ -27,7 +29,8 @@ export class AppModule {
         vendor,
         catalog,
         cart,
-        OrderModule.forRoot({ iam, vendor, catalog, cart }),
+        order,
+        PaymentModule.forRoot(iam, order, config.payments),
       ],
     };
   }

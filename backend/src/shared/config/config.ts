@@ -88,6 +88,7 @@ const environment = z
     SMTP_TLS: z.enum(['none', 'starttls'], 'must be starttls or none').default('none'),
     SMTP_USERNAME: z.string().default(''),
     SMTP_PASSWORD: z.string().default(''),
+    PAYMENT_WEBHOOK_SECRET: z.string().min(32, 'must have at least 32 characters').optional(),
   })
   .superRefine((values, ctx) => {
     const problem = (key: string, message: string) =>
@@ -115,6 +116,8 @@ export type Config = {
     startTls: boolean;
     credentials: { user: string; pass: string } | undefined;
   };
+  /** Without a secret, no message from the payment provider is accepted. */
+  payments: { webhookSecret: string | undefined };
 };
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -138,5 +141,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
         ? { user: values.SMTP_USERNAME, pass: values.SMTP_PASSWORD }
         : undefined,
     },
+    payments: { webhookSecret: values.PAYMENT_WEBHOOK_SECRET },
   };
 }

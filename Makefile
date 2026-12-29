@@ -1,6 +1,6 @@
 COMPOSE := docker compose --env-file .env -f deployments/docker-compose.yml
 
-.PHONY: up down install check migrate first-admin run contract-test
+.PHONY: up down install check migrate first-admin pay run contract-test
 
 up:
 	$(COMPOSE) up -d --wait --wait-timeout 90
@@ -22,6 +22,10 @@ migrate:
 # Makes the verified account EMAIL=... the first admin.
 first-admin:
 	cd backend && EMAIL="$$EMAIL" pnpm first-admin
+
+# Plays the payment provider: PAYMENT=... AMOUNT=... and optionally STATUS=failed.
+pay:
+	cd backend && PAYMENT="$$PAYMENT" AMOUNT="$$AMOUNT" STATUS="$${STATUS:-succeeded}" pnpm --silent pay
 
 run:
 	cd backend && pnpm start:dev

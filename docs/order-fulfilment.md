@@ -4,11 +4,7 @@ Feature 3 of the [order roadmap](order-roadmap.md). See [ADR 024](adr/024-order-
 
 ## Try it
 
-Run `make migrate`, and place an order as described in [checkout](checkout.md). Nothing can pay for it until the `payment` module exists, so mark it as paid in the local database:
-
-```sql
-UPDATE orders.orders SET status = 'confirmed' WHERE id = 'ORDER_ID' AND status = 'pending_payment';
-```
+Run `make migrate`, and place an order as described in [checkout](checkout.md), and [pay for it](paying.md).
 
 As the seller, with their own cookie file. Repeat the last command with `shipping` and `delivered`:
 

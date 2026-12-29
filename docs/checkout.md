@@ -44,6 +44,6 @@ Run the first command again with the same `KEY`: it returns the same order.
 
 ## Known limits
 
-- Orders stay in `pending_payment` until the `payment` module exists.
+- An order waits in `pending_payment` until it is [paid](paying.md).
 - There are no shipping fees, and addresses are free text.
 - Sellers see an order [once it is paid](order-fulfilment.md).

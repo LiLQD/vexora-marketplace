@@ -1,18 +1,18 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { CleanUpOrders, CleanupResult } from '../../application/clean-up-orders.js';
-import { OrderCleanupTimer } from './order-cleanup.timer.js';
+import { type Cleanup, CleanupTimer } from './cleanup-timer.js';
 
-const none = { expired: 0, removed: 0, released: 0, shipped: 0, completed: 0 };
+type CleanupResult = Awaited<ReturnType<Cleanup['run']>>;
+const none = { expired: 0, removed: 0 };
 const nothing: CleanupResult = { ...none, failures: [], more: false };
-const run = vi.fn<CleanUpOrders['run']>();
+const run = vi.fn<Cleanup['run']>();
 const logger = { info: vi.fn(), warn: vi.fn() };
-let timer: OrderCleanupTimer;
+let timer: CleanupTimer;
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers();
   run.mockResolvedValue(nothing);
-  timer = new OrderCleanupTimer({ run }, logger);
+  timer = new CleanupTimer({ run }, logger, 'Order');
   timer.onApplicationBootstrap();
 });
 afterEach(async () => {

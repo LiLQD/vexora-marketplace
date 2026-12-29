@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { describe, test } from 'node:test';
 import { newIp } from '../support/client.ts';
+import { pay } from '../support/payments.ts';
 import { describeRequestRules } from '../support/request-rules.ts';
 import {
   LOGIN, PASSWORD, UUID_V4, activate, api, assertCleanLogs, assertError, countBy, rememberSecret, sessionCookie, stack, useStack,
@@ -208,7 +209,7 @@ describe('orders', () => {
     assertError(await setStep(owner, order.id, 'packing'), 404, 'order_not_found');
     assertError(await confirm(buyer, order.id), 409, 'order_not_shipped');
 
-    await stack.payOrder(order.id);
+    await pay(buyer, order.id);
     assertError(await cancel(buyer, order.id), 409, 'order_not_cancellable');
     const summary = { id: order.id, status: 'confirmed', total: 20_000, created_at: order.created_at, completes_at: null };
     const sold = { ...summary, items: order.items, recipient: RECIPIENT };

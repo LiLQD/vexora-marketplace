@@ -12,6 +12,9 @@ const root = resolve(import.meta.dirname, '../..');
 // Opt-in for Linux hosts without bridge/veth support.
 const hostNetwork = process.env.IAM_TEST_HOST_NETWORK === '1';
 
+/** Shared with the API, so that the tests can sign messages like the payment provider. */
+export const PAYMENT_SECRET = 'isolated_test_only_payment_secret';
+
 type Command = { file: string; args: string[] };
 
 /** Compiled outside the source tree so parallel test files do not share dist/. */
@@ -129,6 +132,7 @@ export class Stack {
       SMTP_ADDR: `127.0.0.1:${this.#mailpit!.ports[0]}`,
       SMTP_FROM: 'no-reply@vexora.local',
       SMTP_TLS: 'none',
+      PAYMENT_WEBHOOK_SECRET: PAYMENT_SECRET,
     };
     await run('node', [join(this.#out, 'dist/migrate.js')], { cwd: this.#out, env });
 
@@ -183,17 +187,6 @@ export class Stack {
     );
     this.logs += output;
     return { ok, output };
-  }
-
-  /** Stands in for the payment module, which does not exist yet: nothing in the API can pay for an order. */
-  async payOrder(id: string): Promise<void> {
-    const { id: container, ports } = this.#postgres!;
-    const port = hostNetwork ? ports[0] : 5432;
-    const sql = `UPDATE orders.orders SET status = 'confirmed' WHERE id = '${id}' AND status = 'pending_payment'`;
-    const { stdout } = await run('docker', [
-      'exec', '--env', 'PGPASSWORD=isolated_test_only', container, 'psql', '-h', '127.0.0.1', '-p', String(port), '-U', 'contract', '-c', sql,
-    ]);
-    if (stdout.trim() !== 'UPDATE 1') throw new Error(`order ${id} was not paid: ${stdout}`);
   }
 
   async stopMail(): Promise<void> {

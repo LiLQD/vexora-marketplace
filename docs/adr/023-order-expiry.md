@@ -28,8 +28,8 @@ Alternatives considered:
 
 ## Consequences
 
-An order can stay open for about 30 seconds after its deadline, or longer while the API is down. `payment` must check `expires_at` itself.
+An order can stay open for about 30 seconds after its deadline, or longer while the API is down. No payment can start after it. Money that arrives late still counts while the order is open, because its stock is still held ([ADR 025](025-payments.md)).
 
-A payment can still arrive for an order that was cancelled. `payment` has to give the money back.
+A payment can still arrive for an order that was cancelled. That money is recorded as due back, and refunds have to return it.
 
 Up to 100 orders that fail every time could keep others of the same kind waiting. Each failure is logged as a warning.

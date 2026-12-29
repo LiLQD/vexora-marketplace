@@ -8,6 +8,7 @@ import { CancelOrder } from './application/cancel-order.js';
 import { CleanUpOrders } from './application/clean-up-orders.js';
 import { ConfirmReceipt } from './application/confirm-receipt.js';
 import { FulfilOrders } from './application/fulfil-orders.js';
+import { OrderPayments } from './application/order-payments.js';
 import { PlaceOrder } from './application/place-order.js';
 import { ViewOrders } from './application/view-orders.js';
 import { OrderController } from './delivery/http/order.controller.js';
@@ -24,6 +25,7 @@ export class OrderModule {
     return {
       module: OrderModule,
       imports: [iam, vendor, catalog, cart],
+      exports: [OrderPayments],
       controllers: [OrderController, ShopOrderController],
       providers: [
         {
@@ -72,6 +74,12 @@ export class OrderModule {
           inject: [PostgresOrderRepository, StockReservations, SellerShops],
         },
         {
+          provide: OrderPayments,
+          useFactory: (orders: PostgresOrderRepository, views: ViewOrders) =>
+            new OrderPayments(orders, views),
+          inject: [PostgresOrderRepository, ViewOrders],
+        },
+        {
           provide: CleanUpOrders,
           useFactory: (orders: PostgresOrderRepository, stock: StockReservations) =>
             new CleanUpOrders(orders, stock),
@@ -80,7 +88,7 @@ export class OrderModule {
         {
           provide: OrderCleanupTimer,
           useFactory: (cleanup: CleanUpOrders, logger: PinoLogger) =>
-            new OrderCleanupTimer(cleanup, logger),
+            new OrderCleanupTimer(cleanup, logger, 'Order'),
           inject: [CleanUpOrders, PinoLogger],
         },
       ],
