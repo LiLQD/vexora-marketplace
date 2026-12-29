@@ -31,4 +31,4 @@ Alternatives considered:
 
 A dishonest seller can report a delivery that never happened, and the order completes after seven days unless someone steps in. Disputes and carriers are the real answer, and neither is part of v1.
 
-`payment` should pay sellers for completed orders only. For a refund it must change the state first and then release the stock, and repair a crash in between.
+`payment` should pay sellers for completed orders only. Refunds have to follow the same order: first the state, then the stock ([ADR 026](026-refunds.md)).

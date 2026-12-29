@@ -38,7 +38,9 @@ curl -i -b cookies.txt http://localhost:8080/api/v1/orders/ORDER_ID
 | `failed` | No money comes |
 | `received` | The money is here, and the order is about to be confirmed |
 | `paid` | The order is confirmed |
+| `refunding` | Someone asked for a [refund](refunds.md), and it is about to be decided |
 | `refund_due` | The money is here but must go back |
+| `refunded` | The money went back |
 
 - Money becomes `refund_due` when the order was cancelled, when another payment already paid for it, or when the amount is wrong.
 - Money that arrives after the 30 minutes still pays for the order, if it was not cancelled yet.
@@ -48,5 +50,4 @@ curl -i -b cookies.txt http://localhost:8080/api/v1/orders/ORDER_ID
 ## Known limits
 
 - The provider is simulated. No real money moves.
-- Nothing returns money in `refund_due` until feature 2.
 - If a message from the provider never arrives, the payment stays `pending`. The API does not ask for it.
