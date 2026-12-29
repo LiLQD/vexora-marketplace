@@ -65,6 +65,9 @@ function phoneProblem(phone: string): string | undefined {
   return /^0[1-9]\d{8,9}$/.test(phone) ? undefined : 'must be a Vietnamese phone number';
 }
 
+/** A completed order whose seller may not have the money yet. */
+export type EarnedOrder = { id: string; shopId: string };
+
 export type StaleOrders = {
   /** Unpaid, and their time is up. */
   overdue: string[];
@@ -117,6 +120,10 @@ export interface OrderRepository {
   markStockReleased(orderId: string, signal: AbortSignal): Promise<void>;
   /** Records that the items of a shipped order no longer count as stock. */
   markStockShipped(orderId: string, signal: AbortSignal): Promise<void>;
+  /** The oldest first. */
+  findUncredited(limit: number, signal: AbortSignal): Promise<EarnedOrder[]>;
+  /** Records that nothing is left to pay the seller for a completed order. */
+  markCredited(orderId: string, signal: AbortSignal): Promise<void>;
   /** The IDs of orders that need the cleanup, the oldest first, at most `limit` of each kind. */
   findStale(limit: number, signal: AbortSignal): Promise<StaleOrders>;
   /** Deletes an abandoned order, which frees its key. Does nothing to other orders. */

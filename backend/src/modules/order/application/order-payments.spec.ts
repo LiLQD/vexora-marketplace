@@ -10,10 +10,12 @@ const moveTo = vi.fn<OrderRepository['moveTo']>();
 const find = vi.fn<ViewOrders['find']>();
 const refund = vi.fn<OrderRepository['refund']>();
 const markStockReleased = vi.fn<OrderRepository['markStockReleased']>();
+const findUncredited = vi.fn<OrderRepository['findUncredited']>();
+const markCredited = vi.fn<OrderRepository['markCredited']>();
 const findSold = vi.fn<FulfilOrders['find']>();
 const release = vi.fn<Stock['release']>();
 const payments = new OrderPayments(
-  { moveTo, refund, markStockReleased },
+  { moveTo, refund, markStockReleased, findUncredited, markCredited },
   { find },
   { find: findSold },
   { release },

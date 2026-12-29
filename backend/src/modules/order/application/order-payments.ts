@@ -1,15 +1,18 @@
 import type { Vnd } from '../../../shared/money/vnd.js';
 import type { Stock } from '../domain/checkout.js';
-import type { OrderRepository } from '../domain/order.js';
+import type { EarnedOrder, OrderRepository } from '../domain/order.js';
 import { isPaid, type RefundReason } from '../domain/order-status.js';
 import type { FulfilOrders } from './fulfil-orders.js';
 import { returnStock } from './return-stock.js';
 import type { ViewOrders } from './view-orders.js';
 
-/** For the payment module: what an order costs, that it was paid, and that it is refunded. */
+/** For the payment module: what an order costs, and what became of its money. */
 export class OrderPayments {
   constructor(
-    private readonly orders: Pick<OrderRepository, 'moveTo' | 'refund' | 'markStockReleased'>,
+    private readonly orders: Pick<
+      OrderRepository,
+      'moveTo' | 'refund' | 'markStockReleased' | 'findUncredited' | 'markCredited'
+    >,
     private readonly views: Pick<ViewOrders, 'find'>,
     private readonly sales: Pick<FulfilOrders, 'find'>,
     private readonly stock: Pick<Stock, 'release'>,
@@ -42,6 +45,16 @@ export class OrderPayments {
     if (state === 'cancelled' || state === 'refunded') return 'closed';
     if (!state || !isPaid(state)) throw new Error('only a placed order can be paid');
     return 'confirmed';
+  }
+
+  /** Completed orders whose seller may not have the money yet, the oldest first. */
+  async findEarned(limit: number, signal: AbortSignal): Promise<EarnedOrder[]> {
+    return this.orders.findUncredited(limit, signal);
+  }
+
+  /** Can be repeated. Afterwards findEarned() leaves the order out. */
+  async markCredited(orderId: string, signal: AbortSignal): Promise<void> {
+    await this.orders.markCredited(orderId, signal);
   }
 
   /**
