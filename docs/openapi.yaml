@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.19.0
+  version: 0.20.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1812,6 +1812,117 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/payments:
+    post:
+      operationId: startPayment
+      summary: Start paying for an order
+      description: >-
+        The amount is the total of the order. An order has one open payment at a
+        time, and starting again returns it. After a failed payment, start another
+        one with a new key. Sending the request again with the same Idempotency-Key
+        returns the same payment as it is now. Requests that a browser sends for
+        another origin are refused. Twenty payments/minute/peer IP. Maximum body
+        1024 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: Choose a new random one, such as a UUID, for each attempt to pay. Reported as the field idempotency_key when invalid.
+          schema: {type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [order_id]
+              properties:
+                order_id: {type: string, format: uuid}
+      responses:
+        '201':
+          description: The payment, started now or earlier
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '409': {$ref: '#/components/responses/PaymentConflict'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/payments/webhook:
+    post:
+      operationId: receivePaymentReport
+      summary: For the payment provider, which reports what became of a payment
+      description: >-
+        Needs no session. The Payment-Signature header proves the sender: an
+        HMAC-SHA256 of the time, a dot, and the exact body, with the shared secret.
+        A message older than five minutes is refused. The same message can arrive
+        any number of times. Send it again after a 503. Maximum body 4096 bytes.
+      security: []
+      parameters:
+        - in: header
+          name: Payment-Signature
+          required: true
+          description: t is the Unix time in seconds.
+          schema: {type: string, pattern: '^t=[0-9]{1,12},v1=[0-9a-f]{64}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [payment_id, transaction_id, status, amount]
+              properties:
+                payment_id: {type: string, format: uuid}
+                transaction_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', description: The provider's own name for the money}
+                status: {type: string, enum: [succeeded, failed]}
+                amount: {type: integer, minimum: 1, description: Whole VND}
+      responses:
+        '204':
+          description: Recorded, now or earlier
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/InvalidSignature'}
+        '404': {$ref: '#/components/responses/PaymentNotFound'}
+        '409': {$ref: '#/components/responses/TransactionConflict'}
+        '413': {$ref: '#/components/responses/PaymentReportTooLarge'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/payments/{id}:
+    get:
+      operationId: viewPayment
+      summary: One payment of the user
+      description: A payment of someone else returns the same 404 as an unknown one.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The payment
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/PaymentNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -1997,7 +2108,7 @@ components:
     OrderStatus:
       type: string
       enum: [pending_payment, confirmed, packing, shipping, delivered, completed, cancelled, refunded]
-      description: Orders stay in pending_payment, or end as cancelled, until payments exist.
+      description: refunded does not occur until refunds exist.
     OrderSummary:
       type: object
       additionalProperties: false
@@ -2120,6 +2231,23 @@ components:
             name: {type: string}
             phone: {type: string, description: 'Digits only, starting with 0'}
             address: {type: string}
+    Payment:
+      type: object
+      additionalProperties: false
+      required: [id, order_id, amount, status, received_amount, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        order_id: {type: string, format: uuid}
+        amount: {type: integer, minimum: 1000, description: 'What the buyer has to pay, in whole VND'}
+        status:
+          type: string
+          enum: [pending, failed, received, paid, refund_due]
+          description: >-
+            received means that the money arrived and the order is about to be
+            confirmed. refund_due means that it arrived but could not pay for the
+            order, for example because the order was cancelled, and must go back.
+        received_amount: {type: [integer, 'null'], minimum: 1, description: What arrived. Null until something did}
+        created_at: {type: string, format: date-time}
     ProductSummary:
       type: object
       additionalProperties: false
@@ -2440,6 +2568,46 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     OrderStatusConflict:
       description: 'order_status_conflict: the status does not follow the current one, or the order was refunded'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    PaymentConflict:
+      description: >-
+        order_not_payable: the order is paid or cancelled, or its time is over; idempotency_key_reused: the key belongs to the payment of another order; or payment_conflict: another payment started at the same time, so retry
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    PaymentNotFound:
+      description: >-
+        payment_not_found
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    InvalidSignature:
+      description: >-
+        invalid_signature: the signature is missing, wrong, or too old
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    TransactionConflict:
+      description: >-
+        transaction_conflict: the transaction belongs to another payment, or the payment already has another transaction or amount
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    PaymentReportTooLarge:
+      description: >-
+        body_too_large: exceeds 4096 bytes
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
