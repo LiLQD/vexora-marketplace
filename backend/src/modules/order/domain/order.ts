@@ -1,0 +1,76 @@
+import { type Vnd, vnd } from '../../../shared/money/vnd.js';
+import type { Position } from '../../../shared/paging/page.js';
+import { plainTextProblem, tidyText } from '../../../shared/text/plain-text.js';
+import type { OrderState, OrderStatus } from './order-status.js';
+
+export type OrderItem = { productId: string; name: string; price: Vnd; quantity: number };
+export type OrderShop = { id: string; name: string; slug: string };
+/** Personal data: it must never be logged. */
+export type Recipient = { name: string; phone: string; address: string };
+
+/** Everything here is a copy, so later changes to a product or shop do not reach it. */
+export type OrderDraft = {
+  shop: OrderShop;
+  items: OrderItem[];
+  total: Vnd;
+  recipient: Recipient;
+};
+export type Order = OrderDraft & { id: string; status: OrderStatus; createdAt: Date };
+/** An order that may still be unfinished. */
+export type SavedOrder = Omit<Order, 'status'> & { status: OrderState };
+export type OrderSummary = Omit<Order, 'items' | 'recipient'>;
+
+export const lineTotal = ({ price, quantity }: Pick<OrderItem, 'price' | 'quantity'>): Vnd =>
+  vnd(price * quantity);
+export const orderTotal = (items: readonly OrderItem[]): Vnd =>
+  items.reduce((sum, item) => vnd(sum + lineTotal(item)), vnd(0));
+
+/** Tidies the texts, and writes a phone number in one way: digits only, starting with 0. */
+export const cleanRecipient = ({ name, phone, address }: Recipient): Recipient => ({
+  name: tidyText(name),
+  phone: phone.trim().replaceAll(/[ .-]/g, '').replace(/^\+84/, '0'),
+  address: tidyText(address),
+});
+
+/** Expects a clean recipient. */
+export const recipientProblems = ({ name, phone, address }: Recipient) => ({
+  recipient_name: name === '' ? 'is required' : plainTextProblem(name, 100),
+  phone: phoneProblem(phone),
+  address: address === '' ? 'is required' : plainTextProblem(address, 300, { lineBreaks: true }),
+});
+
+function phoneProblem(phone: string): string | undefined {
+  if (phone === '') return 'is required';
+  return /^0[1-9]\d{8,9}$/.test(phone) ? undefined : 'must be a Vietnamese phone number';
+}
+
+/** An aborted signal must leave no later effect. */
+export interface OrderRepository {
+  findByKey(buyerId: string, key: string, signal: AbortSignal): Promise<SavedOrder | undefined>;
+  /**
+   * Saves an order as 'placing'. If the buyer already used the key, returns that
+   * order instead, or undefined if it was deleted at the same moment.
+   */
+  create(
+    buyerId: string,
+    key: string,
+    draft: OrderDraft,
+    signal: AbortSignal,
+  ): Promise<SavedOrder | undefined>;
+  /**
+   * Changes the state if canMove() allows it. Returns the state afterwards, or
+   * undefined if there is no such order.
+   */
+  moveTo(orderId: string, to: OrderState, signal: AbortSignal): Promise<OrderState | undefined>;
+  /** Deletes an abandoned order, which frees its key. Does nothing to other orders. */
+  deleteAbandoned(orderId: string, signal: AbortSignal): Promise<void>;
+  /** The newest first, starting behind a position. Leaves out unfinished orders. */
+  list(
+    buyerId: string,
+    after: Position | undefined,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<OrderSummary[]>;
+  /** Leaves out unfinished orders and those of other buyers. */
+  find(buyerId: string, orderId: string, signal: AbortSignal): Promise<Order | undefined>;
+}
