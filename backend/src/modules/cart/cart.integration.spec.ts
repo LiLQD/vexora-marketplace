@@ -138,4 +138,33 @@ describe('carts with PostgreSQL', () => {
     await carts.remove(user, found[0]!.productId, soon());
     expect(await set(user, randomUUID())).toBe('saved');
   });
+
+  it('give up what was ordered, unless it changed since then', async () => {
+    const [user, other] = [randomUUID(), randomUUID()];
+    const [ordered, quantity, later, kept] = Array.from({ length: 4 }, () => randomUUID()) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    for (const product of [ordered, quantity, later, kept]) await set(user, product, 2);
+    await set(other, ordered, 2);
+    // Within the same millisecond as the order, and one millisecond after it.
+    const change = `UPDATE cart.items SET updated_at = $2 WHERE product_id = $1`;
+    await admin.query(change, [ordered, '2026-01-01T00:00:00.123900Z']);
+    await admin.query(change, [quantity, '2026-01-01T00:00:00Z']);
+    await admin.query(change, [later, '2026-01-01T00:00:00.124000Z']);
+    const items = [
+      { productId: ordered, quantity: 2 },
+      { productId: quantity, quantity: 1 },
+      { productId: later, quantity: 2 },
+    ];
+    const orderedAt = new Date('2026-01-01T00:00:00.123Z');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await carts.removeOrdered(user, items, orderedAt, soon());
+      const left = (await list(user)).map(({ productId }) => productId);
+      expect(left).toEqual([quantity, later, kept]);
+    }
+    expect(await list(other)).toHaveLength(1);
+  });
 });

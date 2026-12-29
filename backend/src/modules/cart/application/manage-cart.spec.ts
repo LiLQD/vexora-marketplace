@@ -31,7 +31,7 @@ const set = vi.fn<CartRepository['set']>();
 const remove = vi.fn<CartRepository['remove']>();
 const clear = vi.fn<CartRepository['clear']>();
 const findMany = vi.fn<Offers['findMany']>();
-const cart = new ManageCart({ list, set, remove, clear }, { findMany });
+const cart = new ManageCart({ list, set, remove, clear, removeOrdered: vi.fn() }, { findMany });
 const { signal } = new AbortController();
 
 beforeEach(() => {

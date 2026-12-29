@@ -75,6 +75,13 @@ export interface CartRepository {
   /** Does nothing if the product is not in the cart. */
   remove(userId: string, productId: string, signal: AbortSignal): Promise<void>;
   clear(userId: string, signal: AbortSignal): Promise<void>;
+  /** Removes the items that still have this quantity and did not change after `orderedAt`. */
+  removeOrdered(
+    userId: string,
+    items: readonly Pick<CartItem, 'productId' | 'quantity'>[],
+    orderedAt: Date,
+    signal: AbortSignal,
+  ): Promise<void>;
 }
 
 /** Implemented by catalog. Leaves out products that the public cannot see. */

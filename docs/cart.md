@@ -40,10 +40,9 @@ curl -i -b cookies.txt -X DELETE http://localhost:8080/api/v1/cart/items/PRODUCT
 - When two tabs set the same product, the last one wins.
 - Trying different quantities can reveal how many a shop has, up to 99.
 - The answer does not say how many are left when there are not enough.
-- Sellers can put their own products in their cart. `order` decides whether they may buy them.
+- Sellers can put their own products in their cart, but [checkout](checkout.md) refuses them.
 
-## For the order module
+## For other modules
 
-- The cart exports nothing yet. `order` will need to read a cart and to remove what was ordered.
-- Catalog's `ProductOffers` returns the current price, stock, and shop of many products.
-- A price can change between viewing the cart and ordering, so the buyer should confirm the total they saw.
+- `Baskets` returns what a user collected from one shop, with current prices and stock. `order` uses it.
+- It also removes what was ordered, but leaves items alone that changed after the order.

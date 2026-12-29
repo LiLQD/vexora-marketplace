@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import { CartModule } from './modules/cart/index.js';
 import { CatalogModule } from './modules/catalog/index.js';
 import { IamModule } from './modules/iam/index.js';
+import { OrderModule } from './modules/order/index.js';
 import { VendorModule } from './modules/vendor/index.js';
 import type { Config } from './shared/config/config.js';
 import { DatabaseModule } from './shared/database/database.module.js';
@@ -15,6 +16,7 @@ export class AppModule {
     const iam = IamModule.forRoot();
     const vendor = VendorModule.forRoot(iam);
     const catalog = CatalogModule.forRoot(iam, vendor);
+    const cart = CartModule.forRoot(iam, catalog);
     return {
       module: AppModule,
       imports: [
@@ -24,7 +26,8 @@ export class AppModule {
         iam,
         vendor,
         catalog,
-        CartModule.forRoot(iam, catalog),
+        cart,
+        OrderModule.forRoot({ iam, vendor, catalog, cart }),
       ],
     };
   }
