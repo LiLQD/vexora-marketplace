@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.16.0
+  version: 0.17.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1542,6 +1542,111 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/orders:
+    post:
+      operationId: placeOrder
+      summary: Order everything in the cart from one shop
+      description: >-
+        Holds the stock and removes the ordered items from the cart, all or
+        nothing. Sending the request again with the same Idempotency-Key returns
+        the same order as it is now, so repeat it after a lost answer or a 503.
+        After a refusal nothing is ordered and the key can be used again. A
+        product that is no longer public is not ordered and stays in the cart.
+        Requests that a browser sends for another origin are refused. Twenty
+        orders/minute/peer IP. Maximum body 8192 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: Choose a new random one, such as a UUID, for each checkout. Reported as the field idempotency_key when invalid.
+          schema: {type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [shop, recipient_name, phone, address, expected_total]
+              properties:
+                shop: {type: string, description: The slug of the shop}
+                recipient_name: {type: string, minLength: 1, maxLength: 100}
+                phone: {type: string, description: 'A Vietnamese number, with 0 or +84. Spaces, dots, and hyphens are removed.', example: 0912 345 678}
+                address: {type: string, minLength: 1, maxLength: 300, description: Can have several lines}
+                expected_total: {type: integer, minimum: 1, description: The subtotal of the shop that the buyer saw in the cart}
+      responses:
+        '201':
+          description: The order, placed now or by an earlier request with this key
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/CheckoutConflict'}
+        '413': {$ref: '#/components/responses/OrderTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    get:
+      operationId: listOrders
+      summary: The user's orders, the newest first
+      description: At most twenty per page.
+      security: [{session: []}]
+      parameters:
+        - in: query
+          name: cursor
+          description: The next_cursor of the previous page
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [orders, next_cursor]
+                properties:
+                  orders:
+                    type: array
+                    maxItems: 20
+                    items: {$ref: '#/components/schemas/OrderSummary'}
+                  next_cursor: {type: [string, 'null'], description: Null on the last page}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/orders/{id}:
+    get:
+      operationId: viewOrder
+      summary: One order of the user
+      description: An order of someone else returns the same 404 as an unknown one.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The order
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -1724,6 +1829,66 @@ components:
               quantity: {type: integer, minimum: 1, maximum: 99}
               status: {type: string, enum: [unavailable]}
         total: {type: integer, minimum: 0, description: Whole VND of the available items}
+    OrderStatus:
+      type: string
+      enum: [pending_payment, confirmed, packing, shipping, delivered, completed, cancelled, refunded]
+      description: Only pending_payment occurs until payments exist.
+    OrderSummary:
+      type: object
+      additionalProperties: false
+      required: [id, status, shop, total, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        status: {$ref: '#/components/schemas/OrderStatus'}
+        shop:
+          type: object
+          additionalProperties: false
+          required: [name, slug]
+          description: As it was when the order was placed
+          properties:
+            name: {type: string}
+            slug: {type: string}
+        total: {type: integer, minimum: 1000, description: Whole VND}
+        created_at: {type: string, format: date-time}
+    Order:
+      type: object
+      additionalProperties: false
+      required: [id, status, shop, total, created_at, items, recipient]
+      properties:
+        id: {type: string, format: uuid}
+        status: {$ref: '#/components/schemas/OrderStatus'}
+        shop:
+          type: object
+          additionalProperties: false
+          required: [name, slug]
+          description: As it was when the order was placed
+          properties:
+            name: {type: string}
+            slug: {type: string}
+        total: {type: integer, minimum: 1000, description: Whole VND}
+        created_at: {type: string, format: date-time}
+        items:
+          type: array
+          minItems: 1
+          description: With the names and prices of when the order was placed
+          items:
+            type: object
+            additionalProperties: false
+            required: [product_id, name, price, quantity, line_total]
+            properties:
+              product_id: {type: string, format: uuid}
+              name: {type: string}
+              price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
+              quantity: {type: integer, minimum: 1, maximum: 99}
+              line_total: {type: integer, minimum: 1000, description: Whole VND}
+        recipient:
+          type: object
+          additionalProperties: false
+          required: [name, phone, address]
+          properties:
+            name: {type: string}
+            phone: {type: string, description: 'Digits only, starting with 0'}
+            address: {type: string}
     ProductSummary:
       type: object
       additionalProperties: false
@@ -2005,6 +2170,31 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     FilterNotFound:
       description: 'category_not_found: no such category; or shop_not_found: no shop that the public can see'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    CheckoutConflict:
+      description: >-
+        Nothing was ordered. nothing_to_order: the cart has nothing that this shop
+        offers now; own_shop: the shop belongs to the user; not_enough_stock: at
+        least one item is short; total_changed: the total is not expected_total;
+        or idempotency_key_reused: the key belongs to an order with other details
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    OrderTooLarge:
+      description: 'body_too_large: exceeds 8192 bytes'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    OrderNotFound:
+      description: 'order_not_found: the user has no such order'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
