@@ -12,6 +12,10 @@ useStack();
 const ORDERS = '/api/v1/orders';
 const ORDER = '/api/v1/orders/{id}';
 const CANCELLATION = '/api/v1/orders/{id}/cancellation';
+const RECEIPT = '/api/v1/orders/{id}/receipt';
+const SHOP_ORDERS = '/api/v1/shop-orders';
+const SHOP_ORDER = '/api/v1/shop-orders/{id}';
+const SHOP_ORDER_STATUS = '/api/v1/shop-orders/{id}/status';
 const CART = '/api/v1/cart';
 const ITEM = '/api/v1/cart/items/{id}';
 const CATEGORIES = '/api/v1/catalog/admin/categories';
@@ -54,6 +58,12 @@ const list = (Cookie: string, query = '') => api.send(`${ORDERS}${query}`, { hea
 const view = (Cookie: string, id: string) => api.call('GET', ORDER.replace('{id}', id), { Cookie }, ORDER);
 const cancel = (Cookie: string, id: string, headers = {}, ip?: string) =>
   api.call('POST', CANCELLATION.replace('{id}', id), { Cookie, ...headers }, CANCELLATION, ip);
+const confirm = (Cookie: string, id: string, headers = {}, ip?: string) =>
+  api.call('POST', RECEIPT.replace('{id}', id), { Cookie, ...headers }, RECEIPT, ip);
+const listSold = (Cookie: string, query = '') => api.call('GET', `${SHOP_ORDERS}${query}`, { Cookie }, SHOP_ORDERS);
+const viewSold = (Cookie: string, id: string) => api.call('GET', SHOP_ORDER.replace('{id}', id), { Cookie }, SHOP_ORDER);
+const setStep = (Cookie: string, id: string, status: unknown, headers = {}) =>
+  api.json('PUT', SHOP_ORDER_STATUS.replace('{id}', id), { status }, { documentedAs: SHOP_ORDER_STATUS, headers: { Cookie, ...headers } });
 const details = (shop: string, expected_total: unknown) =>
   ({ shop, recipient_name: RECIPIENT.name, phone: '+84 912 345 678', address: RECIPIENT.address, expected_total });
 const place = (Cookie: string, body: object, key: string = randomUUID(), headers = {}) =>
@@ -74,6 +84,11 @@ describeRequestRules({
   path: ORDERS, field: 'shop', limit: 8192, attempts: 20, unsupported: ['PUT', 'PATCH', 'DELETE'], as: 'rules@example.com',
 });
 
+describeRequestRules({
+  path: SHOP_ORDER_STATUS.replace('{id}', UNKNOWN), documentedAs: SHOP_ORDER_STATUS, method: 'PUT', field: 'status', limit: 1024, attempts: 60,
+  unsupported: ['GET', 'POST', 'PATCH', 'DELETE'], as: 'shop-rules@example.com',
+});
+
 describe('orders', () => {
   test('are placed for one shop, once for each key', async () => {
     const [one, two] = [await seller('order-one'), await seller('order-two')];
@@ -92,7 +107,7 @@ describe('orders', () => {
     assert.match(order.id, UUID_V4);
     const summary = {
       id: order.id, status: 'pending_payment', shop: { name: 'Shop order-one', slug: 'order-one' }, total: 303_000, created_at: order.created_at,
-      expires_at: order.expires_at, cancel_reason: null,
+      expires_at: order.expires_at, completes_at: null, cancel_reason: null,
     };
     const minutes = (Date.parse(order.expires_at) - Date.parse(order.created_at)) / 60_000;
     assert.ok(minutes >= 30 && minutes < 31, String(minutes));
@@ -180,6 +195,88 @@ describe('orders', () => {
     }
   });
 
+  test('are packed, shipped, and delivered by the shop, and confirmed by the buyer', async () => {
+    const [owner, other] = [await seller('fulfilling'), await seller('watching')];
+    const bag = await product(owner, 'Bag', 10_000, 5);
+    const buyer = await logIn('fulfil@example.com');
+    await fill(buyer, bag, 2);
+    const { json: order } = await place(buyer, details('fulfilling', 20_000));
+    const empty = { orders: [], next_cursor: null };
+    // Unpaid orders are hidden from the shop.
+    assert.deepEqual((await listSold(owner)).json, empty);
+    assertError(await viewSold(owner, order.id), 404, 'order_not_found');
+    assertError(await setStep(owner, order.id, 'packing'), 404, 'order_not_found');
+    assertError(await confirm(buyer, order.id), 409, 'order_not_shipped');
+
+    await stack.payOrder(order.id);
+    assertError(await cancel(buyer, order.id), 409, 'order_not_cancellable');
+    const summary = { id: order.id, status: 'confirmed', total: 20_000, created_at: order.created_at, completes_at: null };
+    const sold = { ...summary, items: order.items, recipient: RECIPIENT };
+    assert.deepEqual((await listSold(owner)).json, { orders: [summary], next_cursor: null });
+    assert.deepEqual((await viewSold(owner, order.id)).json, sold);
+    for (const stranger of [other, buyer]) {
+      assert.deepEqual((await listSold(stranger)).json, empty);
+      assertError(await viewSold(stranger, order.id), 404, 'order_not_found');
+      assertError(await setStep(stranger, order.id, 'packing'), 404, 'order_not_found');
+    }
+    assertError(await setStep(owner, order.id, 'shipping'), 409, 'order_status_conflict');
+
+    const stock = async () => (await api.call('GET', PRODUCT.replace('{id}', bag), { Cookie: owner }, PRODUCT)).json.stock;
+    assert.deepEqual(await stock(), { ...(await stock()), quantity: 5, reserved: 2 });
+    for (const status of ['packing', 'shipping', 'shipping']) {
+      const reply = await setStep(owner, order.id, status);
+      assert.equal(reply.status, 200, reply.text);
+      assert.deepEqual(reply.json, { ...sold, status });
+    }
+    assert.deepEqual(await stock(), { ...(await stock()), quantity: 3, reserved: 0 });
+    const { json: delivered } = await setStep(owner, order.id, 'delivered');
+    const days = (Date.parse(delivered.completes_at) - Date.now()) / 86_400_000;
+    assert.ok(days > 6.9 && days < 7.1, String(days));
+    assert.deepEqual((await view(buyer, order.id)).json, {
+      ...order, status: 'delivered', expires_at: null, completes_at: delivered.completes_at,
+    });
+
+    assertError(await confirm(owner, order.id), 404, 'order_not_found');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const reply = await confirm(buyer, order.id);
+      assert.equal(reply.status, 200, reply.text);
+      assert.deepEqual(reply.json, { ...order, status: 'completed', expires_at: null });
+    }
+    assert.deepEqual((await listSold(owner, '?status=completed')).json.orders, [{ ...summary, status: 'completed' }]);
+    assert.deepEqual((await listSold(owner)).json, empty);
+  });
+
+  test('are fulfilled only with a session, the same site, and valid input', async () => {
+    const owner = await logIn('strict-shop@example.com');
+    for (const reply of [await listSold(''), await viewSold('', UNKNOWN), await setStep('', UNKNOWN, 'packing'), await confirm('', UNKNOWN)]) {
+      assertError(reply, 401, 'unauthenticated');
+    }
+    const foreign = { 'Sec-Fetch-Site': 'same-site' };
+    for (const reply of [await setStep(owner, UNKNOWN, 'packing', foreign), await confirm(owner, UNKNOWN, foreign)]) {
+      assertError(reply, 403, 'cross_origin_request');
+    }
+    for (const id of [UNKNOWN, 'x', 'a%00b']) {
+      for (const reply of [await viewSold(owner, id), await setStep(owner, id, 'packing'), await confirm(owner, id)]) {
+        assertError(reply, 404, 'order_not_found');
+      }
+    }
+    for (const status of ['', 'confirmed', 'completed', 'refunded']) {
+      assertError(await setStep(owner, UNKNOWN, status), 422, 'validation_failed', ['status']);
+    }
+    for (const query of ['?status=pending_payment', '?status=', '?status=packing&status=packing']) {
+      assertError(await listSold(owner, query), 422, 'validation_failed', ['status']);
+    }
+    assertError(await listSold(owner, '?cursor=x'), 422, 'validation_failed', ['cursor']);
+
+    const ip = newIp();
+    for (let i = 0; i < 60; i++) assert.equal((await confirm(owner, UNKNOWN, {}, ip)).status, 404);
+    assertError(await confirm(owner, UNKNOWN, {}, ip), 429, 'rate_limited');
+    for (const path of [SHOP_ORDERS, SHOP_ORDER.replace('{id}', UNKNOWN)]) {
+      for (const method of ['POST', 'PATCH', 'DELETE']) assert.equal((await api.send(path, { method })).status, 405);
+    }
+    assert.equal((await api.send(RECEIPT.replace('{id}', UNKNOWN), { method: 'GET' })).status, 405);
+  });
+
   test('need a session, the same site, a key, and valid details', async () => {
     const buyer = await logIn('strict@example.com');
     const valid = details('some-shop', 1_000);
@@ -206,7 +303,7 @@ describe('orders', () => {
   test('report database outages', async () => {
     const buyer = await logIn('outage@example.com');
     await stack.stopDatabase();
-    for (const reply of [await place(buyer, details('some-shop', 1_000)), await api.call('GET', ORDERS, { Cookie: buyer }), await view(buyer, UNKNOWN), await cancel(buyer, UNKNOWN)]) {
+    for (const reply of [await place(buyer, details('some-shop', 1_000)), await api.call('GET', ORDERS, { Cookie: buyer }), await view(buyer, UNKNOWN), await cancel(buyer, UNKNOWN), await confirm(buyer, UNKNOWN), await listSold(buyer), await viewSold(buyer, UNKNOWN), await setStep(buyer, UNKNOWN, 'packing')]) {
       assertError(reply, 503, 'database_unavailable');
     }
   });

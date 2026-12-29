@@ -26,7 +26,7 @@ export interface Baskets {
   ): Promise<void>;
 }
 
-/** Implemented by catalog. Both can be repeated. */
+/** Implemented by catalog. Everything can be repeated. */
 export interface Stock {
   reserve(
     orderId: string,
@@ -35,6 +35,8 @@ export interface Stock {
   ): Promise<'reserved' | 'order_closed' | 'order_changed' | { short: unknown[] }>;
   /** Afterwards the order can never reserve again. */
   release(orderId: string, signal: AbortSignal): Promise<'released' | 'already_shipped'>;
+  /** The reserved items leave the shop for good. */
+  ship(orderId: string, signal: AbortSignal): Promise<'shipped' | 'not_reserved'>;
 }
 
 /** Implemented by vendor. */

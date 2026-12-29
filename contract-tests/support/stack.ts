@@ -185,6 +185,17 @@ export class Stack {
     return { ok, output };
   }
 
+  /** Stands in for the payment module, which does not exist yet: nothing in the API can pay for an order. */
+  async payOrder(id: string): Promise<void> {
+    const { id: container, ports } = this.#postgres!;
+    const port = hostNetwork ? ports[0] : 5432;
+    const sql = `UPDATE orders.orders SET status = 'confirmed' WHERE id = '${id}' AND status = 'pending_payment'`;
+    const { stdout } = await run('docker', [
+      'exec', '--env', 'PGPASSWORD=isolated_test_only', container, 'psql', '-h', '127.0.0.1', '-p', String(port), '-U', 'contract', '-c', sql,
+    ]);
+    if (stdout.trim() !== 'UPDATE 1') throw new Error(`order ${id} was not paid: ${stdout}`);
+  }
+
   async stopMail(): Promise<void> {
     await run('docker', ['stop', '--timeout', '5', this.#mailpit!.id]);
   }

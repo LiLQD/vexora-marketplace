@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.18.0
+  version: 0.19.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1678,6 +1678,140 @@ paths:
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/orders/{id}/receipt:
+    post:
+      operationId: confirmOrderReceipt
+      summary: Confirm that an order arrived
+      description: >-
+        Completes a shipped order, also when the seller has not reported the
+        delivery yet. Can be repeated. An order of someone else returns the same
+        404 as an unknown one. Requests that a browser sends for another origin are
+        refused. Sixty confirmations/minute/peer IP. Needs no body.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The completed order
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '409': {$ref: '#/components/responses/OrderNotShipped'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/shop-orders:
+    get:
+      operationId: listShopOrders
+      summary: Paid orders of the seller's shop, the newest first
+      description: >-
+        One status at a time, at most twenty per page. Someone without a shop gets
+        an empty list.
+      security: [{session: []}]
+      parameters:
+        - in: query
+          name: status
+          schema: {type: string, enum: [confirmed, packing, shipping, delivered, completed, refunded], default: confirmed}
+        - in: query
+          name: cursor
+          description: The next_cursor of the previous page
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [orders, next_cursor]
+                properties:
+                  orders:
+                    type: array
+                    maxItems: 20
+                    items: {$ref: '#/components/schemas/ShopOrderSummary'}
+                  next_cursor: {type: [string, 'null'], description: Null on the last page}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/shop-orders/{id}:
+    get:
+      operationId: viewShopOrder
+      summary: One paid order of the seller's shop, with its recipient
+      description: An unpaid order, or one of another shop, returns the same 404 as an unknown one.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The order
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShopOrder'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/shop-orders/{id}/status:
+    put:
+      operationId: setShopOrderStatus
+      summary: Report that an order is being packed, was shipped, or was delivered
+      description: >-
+        Steps cannot be skipped or taken back. The current one can be repeated, also
+        after a 503. Shipping takes the items out of the stock. A suspended shop can
+        still finish its paid orders. Requests that a browser sends for another
+        origin are refused. Sixty changes/minute/peer IP. Maximum body 1024 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: {type: string, enum: [packing, shipping, delivered]}
+      responses:
+        '200':
+          description: The changed order
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShopOrder'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '409': {$ref: '#/components/responses/OrderStatusConflict'}
+        '413': {$ref: '#/components/responses/VerificationTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -1863,11 +1997,11 @@ components:
     OrderStatus:
       type: string
       enum: [pending_payment, confirmed, packing, shipping, delivered, completed, cancelled, refunded]
-      description: Only pending_payment and cancelled occur until payments exist.
+      description: Orders stay in pending_payment, or end as cancelled, until payments exist.
     OrderSummary:
       type: object
       additionalProperties: false
-      required: [id, status, shop, total, created_at, expires_at, cancel_reason]
+      required: [id, status, shop, total, created_at, expires_at, completes_at, cancel_reason]
       properties:
         id: {type: string, format: uuid}
         status: {$ref: '#/components/schemas/OrderStatus'}
@@ -1885,11 +2019,15 @@ components:
           type: [string, 'null']
           format: date-time
           description: When an unpaid order is cancelled, 30 minutes after it was placed. It can take a little longer. Null for other orders.
+        completes_at:
+          type: [string, 'null']
+          format: date-time
+          description: When a delivered order completes by itself, seven days after the delivery. It can take a little longer. Null for other orders.
         cancel_reason: {type: [string, 'null'], enum: [buyer, expired, null], description: Null unless the order is cancelled}
     Order:
       type: object
       additionalProperties: false
-      required: [id, status, shop, total, created_at, expires_at, cancel_reason, items, recipient]
+      required: [id, status, shop, total, created_at, expires_at, completes_at, cancel_reason, items, recipient]
       properties:
         id: {type: string, format: uuid}
         status: {$ref: '#/components/schemas/OrderStatus'}
@@ -1907,7 +2045,59 @@ components:
           type: [string, 'null']
           format: date-time
           description: When an unpaid order is cancelled, 30 minutes after it was placed. It can take a little longer. Null for other orders.
+        completes_at:
+          type: [string, 'null']
+          format: date-time
+          description: When a delivered order completes by itself, seven days after the delivery. It can take a little longer. Null for other orders.
         cancel_reason: {type: [string, 'null'], enum: [buyer, expired, null], description: Null unless the order is cancelled}
+        items:
+          type: array
+          minItems: 1
+          description: With the names and prices of when the order was placed
+          items:
+            type: object
+            additionalProperties: false
+            required: [product_id, name, price, quantity, line_total]
+            properties:
+              product_id: {type: string, format: uuid}
+              name: {type: string}
+              price: {type: integer, minimum: 1000, maximum: 1000000000, description: Whole VND}
+              quantity: {type: integer, minimum: 1, maximum: 99}
+              line_total: {type: integer, minimum: 1000, description: Whole VND}
+        recipient:
+          type: object
+          additionalProperties: false
+          required: [name, phone, address]
+          properties:
+            name: {type: string}
+            phone: {type: string, description: 'Digits only, starting with 0'}
+            address: {type: string}
+    ShopOrderSummary:
+      type: object
+      additionalProperties: false
+      required: [id, status, total, created_at, completes_at]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [confirmed, packing, shipping, delivered, completed, refunded]}
+        total: {type: integer, minimum: 1000, description: Whole VND}
+        created_at: {type: string, format: date-time}
+        completes_at:
+          type: [string, 'null']
+          format: date-time
+          description: When a delivered order completes by itself, seven days after the delivery. It can take a little longer. Null for other orders.
+    ShopOrder:
+      type: object
+      additionalProperties: false
+      required: [id, status, total, created_at, completes_at, items, recipient]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [confirmed, packing, shipping, delivered, completed, refunded]}
+        total: {type: integer, minimum: 1000, description: Whole VND}
+        created_at: {type: string, format: date-time}
+        completes_at:
+          type: [string, 'null']
+          format: date-time
+          description: When a delivered order completes by itself, seven days after the delivery. It can take a little longer. Null for other orders.
         items:
           type: array
           minItems: 1
@@ -2241,8 +2431,22 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+    OrderNotShipped:
+      description: 'order_not_shipped: the order is not on its way yet, or was cancelled or refunded'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    OrderStatusConflict:
+      description: 'order_status_conflict: the status does not follow the current one, or the order was refunded'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     OrderNotFound:
-      description: 'order_not_found: the user has no such order'
+      description: 'order_not_found: the user, or their shop, has no such order'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

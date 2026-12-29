@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CleanUpOrders, CleanupResult } from '../../application/clean-up-orders.js';
 import { OrderCleanupTimer } from './order-cleanup.timer.js';
 
-const nothing: CleanupResult = { expired: 0, removed: 0, released: 0, failures: [], more: false };
+const none = { expired: 0, removed: 0, released: 0, shipped: 0, completed: 0 };
+const nothing: CleanupResult = { ...none, failures: [], more: false };
 const run = vi.fn<CleanUpOrders['run']>();
 const logger = { info: vi.fn(), warn: vi.fn() };
 let timer: OrderCleanupTimer;
@@ -33,7 +34,7 @@ it('takes the next batch at once, and reports what happened', async () => {
   run.mockResolvedValueOnce({ ...nothing, failures: [error] });
   await vi.advanceTimersByTimeAsync(30_000);
   expect(run).toHaveBeenCalledTimes(2);
-  const counts = { expired: 100, removed: 0, released: 0 };
+  const counts = { ...none, expired: 100 };
   expect(logger.info).toHaveBeenCalledExactlyOnceWith(counts, 'Orders cleaned up');
   expect(logger.warn).toHaveBeenCalledExactlyOnceWith({ error }, expect.any(String));
 });

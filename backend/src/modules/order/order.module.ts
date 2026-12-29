@@ -6,9 +6,12 @@ import { StockReservations } from '../catalog/index.js';
 import { OpenShops, SellerShops } from '../vendor/index.js';
 import { CancelOrder } from './application/cancel-order.js';
 import { CleanUpOrders } from './application/clean-up-orders.js';
+import { ConfirmReceipt } from './application/confirm-receipt.js';
+import { FulfilOrders } from './application/fulfil-orders.js';
 import { PlaceOrder } from './application/place-order.js';
 import { ViewOrders } from './application/view-orders.js';
 import { OrderController } from './delivery/http/order.controller.js';
+import { ShopOrderController } from './delivery/http/shop-order.controller.js';
 import { OrderCleanupTimer } from './delivery/schedule/order-cleanup.timer.js';
 import { PostgresOrderRepository } from './infrastructure/postgres/postgres-order.repository.js';
 
@@ -21,7 +24,7 @@ export class OrderModule {
     return {
       module: OrderModule,
       imports: [iam, vendor, catalog, cart],
-      controllers: [OrderController],
+      controllers: [OrderController, ShopOrderController],
       providers: [
         {
           provide: PostgresOrderRepository,
@@ -52,6 +55,21 @@ export class OrderModule {
             stock: StockReservations,
           ) => new CancelOrder(orders, views, stock),
           inject: [PostgresOrderRepository, ViewOrders, StockReservations],
+        },
+        {
+          provide: ConfirmReceipt,
+          useFactory: (orders: PostgresOrderRepository, views: ViewOrders) =>
+            new ConfirmReceipt(orders, views),
+          inject: [PostgresOrderRepository, ViewOrders],
+        },
+        {
+          provide: FulfilOrders,
+          useFactory: (
+            orders: PostgresOrderRepository,
+            stock: StockReservations,
+            sellers: SellerShops,
+          ) => new FulfilOrders(orders, stock, sellers),
+          inject: [PostgresOrderRepository, StockReservations, SellerShops],
         },
         {
           provide: CleanUpOrders,

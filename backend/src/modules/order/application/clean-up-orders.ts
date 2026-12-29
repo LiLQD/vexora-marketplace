@@ -1,6 +1,7 @@
 import type { Stock } from '../domain/checkout.js';
 import type { OrderRepository } from '../domain/order.js';
 import { discardOrder, returnStock } from './return-stock.js';
+import { shipStock } from './ship-stock.js';
 
 const BATCH = 100;
 
@@ -11,28 +12,39 @@ export type CleanupResult = {
   removed: number;
   /** Cancelled orders whose stock was still held. */
   released: number;
+  /** Shipped orders whose items still counted as stock. */
+  shipped: number;
+  /** Delivered orders that the buyer never confirmed. */
+  completed: number;
   failures: unknown[];
   /** Whether more may be waiting. */
   more: boolean;
 };
 
 /**
- * Makes sure that no order holds stock forever. Every step can be repeated, and is
- * decided by the state of the order, so several processes can do this at once.
+ * Makes sure that no order holds stock or waits for its buyer forever. Every step can
+ * be repeated, and is decided by the state of the order, so several processes can do
+ * this at once.
  */
 export class CleanUpOrders {
   constructor(
     private readonly orders: Pick<
       OrderRepository,
-      'findStale' | 'cancel' | 'moveTo' | 'deleteAbandoned' | 'markStockReleased'
+      | 'findStale'
+      | 'cancel'
+      | 'moveTo'
+      | 'deleteAbandoned'
+      | 'markStockReleased'
+      | 'markStockShipped'
     >,
-    private readonly stock: Pick<Stock, 'release'>,
+    private readonly stock: Pick<Stock, 'release' | 'ship'>,
   ) {}
 
   /** Handles one batch. Stops between or during orders when `stop` is aborted. */
   async run(stop: AbortSignal): Promise<CleanupResult> {
     const soon = () => AbortSignal.any([stop, AbortSignal.timeout(5_000)]);
-    const { overdue, unfinished, unreleased } = await this.orders.findStale(BATCH, soon());
+    const stale = await this.orders.findStale(BATCH, soon());
+    const { overdue, unfinished, unreleased, unshipped, unconfirmed } = stale;
     const failures: unknown[] = [];
     /** One order that fails must not keep the others waiting. Returns how many were changed. */
     const each = async (
@@ -67,8 +79,17 @@ export class CleanUpOrders {
       await returnStock(this.orders, this.stock, id, signal);
       return true;
     });
-    const isFull = [overdue, unfinished, unreleased].some(({ length }) => length === BATCH);
+    const shipped = await each(unshipped, async (id, signal) => {
+      await shipStock(this.orders, this.stock, id, signal);
+      return true;
+    });
+    const completed = await each(
+      unconfirmed,
+      async (id, signal) => (await this.orders.moveTo(id, 'completed', signal)) === 'completed',
+    );
+    const isFull = Object.values(stale).some(({ length }) => length === BATCH);
     // After a failure the same orders would come back at once.
-    return { expired, removed, released, failures, more: isFull && failures.length === 0 };
+    const more = isFull && failures.length === 0;
+    return { expired, removed, released, shipped, completed, failures, more };
   }
 }

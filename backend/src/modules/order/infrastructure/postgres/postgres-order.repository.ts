@@ -1,5 +1,5 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { and, desc, eq, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   driverError,
@@ -9,6 +9,7 @@ import type { Database, Transaction } from '../../../../shared/database/database
 import type { Position } from '../../../../shared/paging/page.js';
 import {
   type CancelReason,
+  CONFIRMATION_DAYS,
   type Order,
   type OrderDraft,
   type OrderRepository,
@@ -18,19 +19,29 @@ import {
   type StaleOrders,
   UNFINISHED_MINUTES,
 } from '../../domain/order.js';
-import { canMove, isPlaced, type OrderState, type OrderStatus } from '../../domain/order-status.js';
+import {
+  canMove,
+  isPlaced,
+  type OrderState,
+  type OrderStatus,
+  SHOP_STATUSES,
+  type ShopStatus,
+} from '../../domain/order-status.js';
 import { items, orders } from './schema.js';
 
 const now = sql`statement_timestamp()`;
 // Written out rather than sent as parameters, so that the partial indexes always match.
 const isVisible = sql`${orders.status} NOT IN ('placing', 'abandoned')`;
 const isUnreleased = sql`${orders.status} = 'cancelled' AND ${orders.stockReleasedAt} IS NULL`;
+const isUnshipped = sql`${orders.status} IN ('shipping', 'delivered', 'completed')
+  AND ${orders.stockShippedAt} IS NULL`;
 const summary = {
   id: orders.id,
   shop: { id: orders.shopId, name: orders.shopName, slug: orders.shopSlug },
   total: orders.total,
   createdAt: orders.createdAt,
   expiresAt: orders.expiresAt,
+  completesAt: orders.completesAt,
   cancelReason: orders.cancelReason,
 };
 
@@ -90,8 +101,15 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
   }
 
   async moveTo(orderId: string, to: Exclude<OrderState, 'cancelled'>, signal: AbortSignal) {
-    const expiresAt = sql`${now} + make_interval(mins => ${PAYMENT_MINUTES})`;
-    return this.change(orderId, to, to === 'pending_payment' ? { expiresAt } : {}, signal);
+    const details = {
+      ...(to === 'pending_payment' && {
+        expiresAt: sql`${now} + make_interval(mins => ${PAYMENT_MINUTES})`,
+      }),
+      ...(to === 'delivered' && {
+        completesAt: sql`${now} + make_interval(days => ${CONFIRMATION_DAYS})`,
+      }),
+    };
+    return this.change(orderId, to, details, signal);
   }
 
   async cancel(orderId: string, cancelReason: CancelReason, signal: AbortSignal) {
@@ -101,7 +119,7 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
   private async change(
     orderId: string,
     to: OrderState,
-    details: { expiresAt?: SQL; cancelReason?: CancelReason },
+    details: { expiresAt?: SQL; completesAt?: SQL; cancelReason?: CancelReason },
     signal: AbortSignal,
   ): Promise<OrderState | undefined> {
     return this.translated('change order state', () =>
@@ -132,6 +150,17 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
     );
   }
 
+  async markStockShipped(orderId: string, signal: AbortSignal) {
+    await this.translated('mark stock shipped', () =>
+      this.database.transaction(signal, (tx) =>
+        tx
+          .update(orders)
+          .set({ stockShippedAt: now })
+          .where(and(eq(orders.id, orderId), isUnshipped)),
+      ),
+    );
+  }
+
   async findStale(limit: number, signal: AbortSignal): Promise<StaleOrders> {
     return this.translated('find stale orders', () =>
       this.database.transaction(signal, async (tx) => {
@@ -155,6 +184,11 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
             orders.createdAt,
           ),
           unreleased: await oldest(isUnreleased, orders.updatedAt),
+          unshipped: await oldest(isUnshipped, orders.updatedAt),
+          unconfirmed: await oldest(
+            sql`${orders.status} = 'delivered' AND ${orders.completesAt} <= ${now}`,
+            orders.completesAt,
+          ),
         };
       }),
     );
@@ -176,15 +210,35 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
   }
 
   async list(buyerId: string, after: Position | undefined, limit: number, signal: AbortSignal) {
+    return this.page(and(isVisible, eq(orders.buyerId, buyerId)), after, limit, signal);
+  }
+
+  async listForShop(
+    shopId: string,
+    status: ShopStatus,
+    after: Position | undefined,
+    limit: number,
+    signal: AbortSignal,
+  ) {
+    const isListed = and(eq(orders.shopId, shopId), eq(orders.status, status));
+    return this.page(isListed, after, limit, signal);
+  }
+
+  /** Expects a condition that leaves out unfinished orders. */
+  private async page(
+    condition: SQL | undefined,
+    after: Position | undefined,
+    limit: number,
+    signal: AbortSignal,
+  ) {
     const isBehind =
       after && sql`(${orders.createdAt}, ${orders.id}) < (${after.at.toISOString()}, ${after.id})`;
     return this.translated('list orders', () =>
       this.database.transaction(signal, (tx): Promise<OrderSummary[]> =>
         tx
-          // isVisible leaves only these states.
           .select({ ...summary, status: sql<OrderStatus>`${orders.status}` })
           .from(orders)
-          .where(and(isVisible, eq(orders.buyerId, buyerId), isBehind))
+          .where(and(condition, isBehind))
           .orderBy(desc(orders.createdAt), desc(orders.id))
           .limit(limit),
       ),
@@ -192,9 +246,18 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
   }
 
   async find(buyerId: string, orderId: string, signal: AbortSignal): Promise<Order | undefined> {
-    const isOwn = and(eq(orders.id, orderId), eq(orders.buyerId, buyerId));
+    return this.findPlaced(and(eq(orders.id, orderId), eq(orders.buyerId, buyerId)), signal);
+  }
+
+  async findForShop(shopId: string, orderId: string, signal: AbortSignal) {
+    const isShown = inArray(orders.status, [...SHOP_STATUSES]);
+    const isOwn = and(eq(orders.id, orderId), eq(orders.shopId, shopId), isShown);
+    return this.findPlaced(isOwn, signal);
+  }
+
+  private async findPlaced(condition: SQL | undefined, signal: AbortSignal) {
     const found = await this.translated('find order', () =>
-      this.database.transaction(signal, (tx) => read(tx, isOwn)),
+      this.database.transaction(signal, (tx) => read(tx, condition)),
     );
     return found && isPlaced(found.status) ? { ...found, status: found.status } : undefined;
   }
