@@ -1,7 +1,7 @@
 import { type Vnd, vnd } from '../../../shared/money/vnd.js';
 import type { Position } from '../../../shared/paging/page.js';
 import { plainTextProblem, tidyText } from '../../../shared/text/plain-text.js';
-import type { OrderState, OrderStatus } from './order-status.js';
+import type { OrderState, OrderStatus, ShopStatus } from './order-status.js';
 
 export type OrderItem = { productId: string; name: string; price: Vnd; quantity: number };
 export type OrderShop = { id: string; name: string; slug: string };
@@ -12,6 +12,8 @@ export type Recipient = { name: string; phone: string; address: string };
 export const PAYMENT_MINUTES = 30;
 /** After this time nobody waits for an unfinished order any more. */
 export const UNFINISHED_MINUTES = 5;
+/** How long a buyer may take to confirm the arrival, before the order completes by itself. */
+export const CONFIRMATION_DAYS = 7;
 
 export type CancelReason = 'buyer' | 'expired';
 
@@ -28,6 +30,8 @@ export type Order = OrderDraft & {
   createdAt: Date;
   /** When the order is cancelled if it is still unpaid. Null while it is unfinished. */
   expiresAt: Date | null;
+  /** When a delivered order completes by itself. Null until it is delivered. */
+  completesAt: Date | null;
   /** Null unless the order is cancelled. */
   cancelReason: CancelReason | null;
 };
@@ -66,6 +70,10 @@ export type StaleOrders = {
   unfinished: string[];
   /** Cancelled, but their stock may still be held. */
   unreleased: string[];
+  /** Shipped, but their items may still count as stock. */
+  unshipped: string[];
+  /** Delivered, and the buyer had enough time to confirm it. */
+  unconfirmed: string[];
 };
 
 /** An aborted signal must leave no later effect. */
@@ -83,7 +91,8 @@ export interface OrderRepository {
   ): Promise<SavedOrder | undefined>;
   /**
    * Changes the state if canMove() allows it. Returns the state afterwards, or
-   * undefined if there is no such order. The time to pay starts with 'pending_payment'.
+   * undefined if there is no such order. The time to pay starts with 'pending_payment',
+   * and the time to confirm the arrival with 'delivered'.
    */
   moveTo(
     orderId: string,
@@ -98,6 +107,8 @@ export interface OrderRepository {
   ): Promise<OrderState | undefined>;
   /** Records that a cancelled order holds nothing any more. */
   markStockReleased(orderId: string, signal: AbortSignal): Promise<void>;
+  /** Records that the items of a shipped order no longer count as stock. */
+  markStockShipped(orderId: string, signal: AbortSignal): Promise<void>;
   /** The IDs of orders that need the cleanup, the oldest first, at most `limit` of each kind. */
   findStale(limit: number, signal: AbortSignal): Promise<StaleOrders>;
   /** Deletes an abandoned order, which frees its key. Does nothing to other orders. */
@@ -111,4 +122,14 @@ export interface OrderRepository {
   ): Promise<OrderSummary[]>;
   /** Leaves out unfinished orders and those of other buyers. */
   find(buyerId: string, orderId: string, signal: AbortSignal): Promise<Order | undefined>;
+  /** Like list(), for the orders of a shop in one state. */
+  listForShop(
+    shopId: string,
+    status: ShopStatus,
+    after: Position | undefined,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<OrderSummary[]>;
+  /** Leaves out orders that the shop cannot see, and those of other shops. */
+  findForShop(shopId: string, orderId: string, signal: AbortSignal): Promise<Order | undefined>;
 }

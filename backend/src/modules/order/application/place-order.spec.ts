@@ -35,6 +35,7 @@ const saved = (changes: Partial<SavedOrder> = {}): SavedOrder => ({
   recipient,
   createdAt,
   expiresAt: null,
+  completesAt: null,
   cancelReason: null,
   ...changes,
 });
@@ -48,11 +49,7 @@ const orders = {
   findByKey: vi.fn<OrderRepository['findByKey']>(),
   create: vi.fn<OrderRepository['create']>(),
   moveTo: vi.fn<OrderRepository['moveTo']>(),
-  cancel: vi.fn<OrderRepository['cancel']>(),
-  markStockReleased: vi.fn<OrderRepository['markStockReleased']>(),
-  findStale: vi.fn<OrderRepository['findStale']>(),
   deleteAbandoned: vi.fn<OrderRepository['deleteAbandoned']>(),
-  list: vi.fn<OrderRepository['list']>(),
   find: vi.fn<OrderRepository['find']>(),
 };
 const baskets = {

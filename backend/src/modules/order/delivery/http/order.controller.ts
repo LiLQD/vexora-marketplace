@@ -4,9 +4,10 @@ import { readJsonBody } from '../../../../shared/http/json-body.js';
 import { RateLimiter } from '../../../../shared/http/rate-limiter.js';
 import { CurrentUser, SessionGuard, type User } from '../../../iam/index.js';
 import { CancelOrder } from '../../application/cancel-order.js';
+import { ConfirmReceipt } from '../../application/confirm-receipt.js';
 import { PlaceOrder } from '../../application/place-order.js';
 import { ViewOrders } from '../../application/view-orders.js';
-import { lineTotal, type Order, type OrderSummary } from '../../domain/order.js';
+import { present, summarize } from './order.presenter.js';
 
 const soon = () => AbortSignal.timeout(2_000);
 
@@ -16,11 +17,13 @@ const soon = () => AbortSignal.timeout(2_000);
 export class OrderController {
   private readonly checkoutsByIp = new RateLimiter(20, 60_000);
   private readonly cancellationsByIp = new RateLimiter(60, 60_000);
+  private readonly receiptsByIp = new RateLimiter(60, 60_000);
 
   constructor(
     private readonly checkout: PlaceOrder,
     private readonly orders: ViewOrders,
     private readonly cancellation: CancelOrder,
+    private readonly receipt: ConfirmReceipt,
   ) {}
 
   @Post()
@@ -66,39 +69,16 @@ export class OrderController {
     this.cancellationsByIp.enforce(request.socket.remoteAddress ?? '', message);
     return present(await this.cancellation.cancel(user.id, id, soon()));
   }
+
+  @Post(':id/receipt')
+  @HttpCode(200)
+  async confirmReceipt(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+    @Req() request: Request,
+  ) {
+    const message = 'Too many confirmations; retry later';
+    this.receiptsByIp.enforce(request.socket.remoteAddress ?? '', message);
+    return present(await this.receipt.confirm(user.id, id, soon()));
+  }
 }
-
-const summarize = ({
-  id,
-  status,
-  shop,
-  total,
-  createdAt,
-  expiresAt,
-  cancelReason,
-}: OrderSummary) => ({
-  id,
-  status,
-  shop: { name: shop.name, slug: shop.slug },
-  total,
-  created_at: createdAt,
-  // It no longer matters once the order is paid or cancelled.
-  expires_at: status === 'pending_payment' ? expiresAt : null,
-  cancel_reason: cancelReason,
-});
-
-const present = (order: Order) => ({
-  ...summarize(order),
-  items: order.items.map((item) => ({
-    product_id: item.productId,
-    name: item.name,
-    price: item.price,
-    quantity: item.quantity,
-    line_total: lineTotal(item),
-  })),
-  recipient: {
-    name: order.recipient.name,
-    phone: order.recipient.phone,
-    address: order.recipient.address,
-  },
-});

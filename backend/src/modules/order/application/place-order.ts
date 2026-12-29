@@ -32,9 +32,12 @@ type Checkout = { key: string; shop: string; recipient: Recipient; expectedTotal
  */
 export class PlaceOrder {
   constructor(
-    private readonly orders: OrderRepository,
+    private readonly orders: Pick<
+      OrderRepository,
+      'findByKey' | 'create' | 'moveTo' | 'deleteAbandoned' | 'find'
+    >,
     private readonly baskets: Baskets,
-    private readonly stock: Stock,
+    private readonly stock: Pick<Stock, 'reserve' | 'release'>,
     private readonly shops: Shops,
     private readonly sellers: Sellers,
   ) {}

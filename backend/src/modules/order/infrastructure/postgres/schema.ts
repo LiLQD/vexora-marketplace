@@ -26,6 +26,9 @@ export const orders = schema.table('orders', {
   cancelReason: text('cancel_reason').$type<CancelReason>(),
   /** Null for a cancelled order whose stock may still be held. */
   stockReleasedAt: timestamp('stock_released_at', { withTimezone: true }),
+  completesAt: timestamp('completes_at', { withTimezone: true, precision: 3 }),
+  /** Null for a shipped order whose items may still count as stock. */
+  stockShippedAt: timestamp('stock_shipped_at', { withTimezone: true }),
 });
 
 export const items = schema.table(

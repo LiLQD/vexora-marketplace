@@ -11,6 +11,24 @@ export const ORDER_STATUSES = [
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+/** What the shop can see. An order that was never paid is none of its business. */
+export const SHOP_STATUSES = [
+  'confirmed',
+  'packing',
+  'shipping',
+  'delivered',
+  'completed',
+  'refunded',
+] as const satisfies readonly OrderStatus[];
+export type ShopStatus = (typeof SHOP_STATUSES)[number];
+
+/** What a seller reports about an order, in this order. */
+export const FULFILMENT_STEPS = [
+  'packing',
+  'shipping',
+  'delivered',
+] as const satisfies readonly ShopStatus[];
+
 /**
  * An order is 'placing' until its stock is held. It is 'abandoned' when that failed,
  * until it is deleted. Neither counts as an order for anyone outside checkout.

@@ -18,6 +18,8 @@ import { Baskets } from '../cart/index.js';
 import { StockReservations } from '../catalog/index.js';
 import { CancelOrder } from './application/cancel-order.js';
 import { CleanUpOrders } from './application/clean-up-orders.js';
+import { ConfirmReceipt } from './application/confirm-receipt.js';
+import { FulfilOrders } from './application/fulfil-orders.js';
 import { PlaceOrder } from './application/place-order.js';
 import { ViewOrders } from './application/view-orders.js';
 import { OrderCleanupTimer } from './delivery/schedule/order-cleanup.timer.js';
@@ -31,6 +33,8 @@ let views: ViewOrders;
 let orders: PostgresOrderRepository;
 let cancellation: CancelOrder;
 let cleanup: CleanUpOrders;
+let fulfilment: FulfilOrders;
+let receipt: ConfirmReceipt;
 
 const newApp = (url: string) => {
   const logger = createLogger('info', { write: () => undefined });
@@ -51,6 +55,8 @@ beforeAll(async () => {
   orders = app.get(PostgresOrderRepository, { strict: false });
   cancellation = app.get(CancelOrder, { strict: false });
   cleanup = app.get(CleanUpOrders, { strict: false });
+  fulfilment = app.get(FulfilOrders, { strict: false });
+  receipt = app.get(ConfirmReceipt, { strict: false });
   // The tests decide when the cleanup runs.
   await app.get(OrderCleanupTimer, { strict: false }).onModuleDestroy();
 }, 90_000);
@@ -165,11 +171,33 @@ function breakOnce<K extends string>(
   };
 }
 
+/** An unpaid order for one item, whose product has five. */
+async function newOrder() {
+  const shop = await newShop();
+  const product = await newProduct(shop.id, 5);
+  const buyer = randomUUID();
+  await fill(buyer, product);
+  const input = request(shop.slug, PRICE);
+  const { id, expiresAt } = await place(buyer, input);
+  return { id, buyer, product, input, expiresAt, shop, seller: shop.ownerId };
+}
+/** Moves a time of all orders of a buyer into the past. */
+const age = (
+  column: 'expires_at' | 'created_at' | 'completes_at',
+  buyer: string,
+  interval: string,
+) =>
+  admin.query(`UPDATE orders.orders SET ${column} = now() - $2::interval WHERE buyer_id = $1`, [
+    buyer,
+    interval,
+  ]);
+const clean = () => cleanup.run(new AbortController().signal);
+
 describe('the order schema', () => {
   it('has its own history and no foreign keys to other modules, and is required at startup', async () => {
     await migrateUp(container.getConnectionUri());
     const history = await admin.query('SELECT 1 FROM orders.drizzle_migrations');
-    expect(history.rowCount).toBe(2);
+    expect(history.rowCount).toBe(3);
     const keys = await admin.query(
       `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'orders'::regnamespace
        AND (SELECT relnamespace FROM pg_class WHERE oid = confrelid) <> connamespace`,
@@ -189,13 +217,13 @@ describe('the order schema', () => {
     await incomplete.close();
   });
 
-  it('gives existing unpaid orders time to pay when upgrading', async () => {
+  it('gives existing orders their time to pay or confirm when upgrading', async () => {
     await admin.query('CREATE DATABASE upgrade');
     const url = new URL(container.getConnectionUri());
     url.pathname = '/upgrade';
     const old = new Client({ connectionString: url.href });
     await old.connect();
-    // The migrations as they were before orders could expire.
+    // The migrations as they were before orders had deadlines.
     const folder = await mkdtemp(join(tmpdir(), 'vexora-migrations-'));
     await cp(resolve(import.meta.dirname, '../../../migrations/orders'), folder, {
       recursive: true,
@@ -214,16 +242,18 @@ describe('the order schema', () => {
       `INSERT INTO orders.orders (buyer_id, idempotency_key, status, shop_id, shop_name, shop_slug,
          recipient_name, recipient_phone, recipient_address, total, created_at, updated_at)
        SELECT gen_random_uuid(), 'x', status, gen_random_uuid(), 'x', 'x', 'x', 'x', 'x', 1000,
-         now() - interval '9 days', now() FROM unnest(ARRAY['pending_payment', 'placing']) AS status`,
+         now() - interval '9 days', now() FROM unnest(ARRAY['pending_payment', 'placing', 'delivered']) AS status`,
     );
     await migrateUp(url.href);
     const { rows } = await old.query(
-      `SELECT status, expires_at > now() + interval '29 minutes' AS in_time
+      `SELECT status, expires_at > now() + interval '29 minutes' AS to_pay,
+         completes_at > now() + interval '6 days' AS to_confirm
        FROM orders.orders ORDER BY status`,
     );
     expect(rows).toEqual([
-      { status: 'pending_payment', in_time: true },
-      { status: 'placing', in_time: null },
+      { status: 'delivered', to_pay: null, to_confirm: true },
+      { status: 'pending_payment', to_pay: true, to_confirm: null },
+      { status: 'placing', to_pay: null, to_confirm: null },
     ]);
     await old.end();
   });
@@ -461,22 +491,6 @@ describe('checkout with PostgreSQL', () => {
 });
 
 describe('ending orders with PostgreSQL', () => {
-  const clean = () => cleanup.run(new AbortController().signal);
-  /** An unpaid order for one item, whose product has five. */
-  async function newOrder() {
-    const shop = await newShop();
-    const product = await newProduct(shop.id, 5);
-    const buyer = randomUUID();
-    await fill(buyer, product);
-    const input = request(shop.slug, PRICE);
-    const { id, expiresAt } = await place(buyer, input);
-    return { id, buyer, product, input, expiresAt };
-  }
-  const age = (column: 'expires_at' | 'created_at', buyer: string, interval: string) =>
-    admin.query(`UPDATE orders.orders SET ${column} = now() - $2::interval WHERE buyer_id = $1`, [
-      buyer,
-      interval,
-    ]);
   const expectNothingHeldInVain = async () => {
     const held = await admin.query(
       `SELECT 1 FROM catalog.reservations r WHERE status = 'reserved' AND NOT EXISTS (
@@ -531,8 +545,10 @@ describe('ending orders with PostgreSQL', () => {
       overdue: [paid.id],
       unfinished: [paid.id],
       unreleased: [],
+      unshipped: [],
+      unconfirmed: [paid.id],
     });
-    expect(await clean()).toMatchObject({ expired: 0, removed: 0 });
+    expect(await clean()).toMatchObject({ expired: 0, removed: 0, completed: 0 });
     expect(await statesOf(paid.buyer)).toEqual(['confirmed']);
     expect(await reservedOf(paid.product)).toBe(1);
   });
@@ -615,49 +631,233 @@ describe('ending orders with PostgreSQL', () => {
   });
 });
 
+describe('fulfilment with PostgreSQL', () => {
+  type State = 'confirmed' | 'packing' | 'shipping' | 'delivered';
+  const set = (seller: string, id: string, status: string) =>
+    fulfilment.setStatus(seller, id, status, soon());
+  /** An order that is paid, and that its seller handled up to this state. */
+  async function paidOrder(state: State = 'confirmed') {
+    const order = await newOrder();
+    await orders.moveTo(order.id, 'confirmed', soon());
+    for (const step of ['packing', 'shipping', 'delivered'].slice(
+      0,
+      ['confirmed', 'packing', 'shipping', 'delivered'].indexOf(state),
+    )) {
+      await set(order.seller, order.id, step);
+    }
+    return order;
+  }
+  const stockOf = async (productId: string) => {
+    const { rows } = await admin.query<{ quantity: number; reserved: number }>(
+      'SELECT quantity, reserved FROM catalog.stock WHERE product_id = $1',
+      [productId],
+    );
+    return [rows[0]!.quantity, rows[0]!.reserved];
+  };
+  const listed = async (seller: string, status: string) =>
+    (await fulfilment.list(seller, { status, cursor: undefined }, soon())).items.map(
+      ({ id }) => id,
+    );
+
+  it('takes an order from payment to completion', async () => {
+    const { id, buyer, seller, product } = await paidOrder();
+    expect(await listed(seller, 'confirmed')).toEqual([id]);
+    expect(await set(seller, id, 'packing')).toMatchObject({ status: 'packing' });
+    expect(await listed(seller, 'confirmed')).toEqual([]);
+    expect(await stockOf(product)).toEqual([5, 1]);
+    expect(await outcomeOf(set(seller, id, 'delivered'))).toBe('order_status_conflict');
+    expect(await outcomeOf(receipt.confirm(buyer, id, soon()))).toBe('order_not_shipped');
+
+    // Repeated and simultaneous requests ship once.
+    for (const order of await many(10, () => set(seller, id, 'shipping'))) {
+      expect(order).toMatchObject({ status: 'shipping', completesAt: null });
+    }
+    expect(await stockOf(product)).toEqual([4, 0]);
+    expect(await outcomeOf(set(seller, id, 'packing'))).toBe('order_status_conflict');
+
+    const { completesAt } = await set(seller, id, 'delivered');
+    const days = (completesAt!.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(6.9);
+    expect(days).toBeLessThanOrEqual(7.01);
+    expect(await set(seller, id, 'delivered')).toMatchObject({ completesAt });
+    for (const order of await many(5, () => receipt.confirm(buyer, id, soon()))) {
+      expect(order).toMatchObject({ id, status: 'completed' });
+    }
+    expect(await listed(seller, 'completed')).toEqual([id]);
+    expect(await outcomeOf(set(seller, id, 'delivered'))).toBe('order_status_conflict');
+    expect(await stockOf(product)).toEqual([4, 0]);
+    expect((await orders.findStale(100, soon())).unshipped).toEqual([]);
+  });
+
+  it('lets the buyer confirm before the seller reports the delivery', async () => {
+    const all = await many(5, () => paidOrder('shipping'));
+    await Promise.all(
+      all.flatMap(({ id, buyer, seller }) => [
+        receipt.confirm(buyer, id, soon()),
+        outcomeOf(set(seller, id, 'delivered')),
+      ]),
+    );
+    for (const { buyer } of all) expect(await statesOf(buyer)).toEqual(['completed']);
+  });
+
+  it('shows and changes only paid orders of the own shop', async () => {
+    const [paid, unpaid, cancelled] = [await paidOrder(), await newOrder(), await newOrder()];
+    await cancellation.cancel(cancelled.buyer, cancelled.id, soon());
+    const refused = [
+      [unpaid.seller, paid.id],
+      [paid.buyer, paid.id],
+      [unpaid.seller, unpaid.id],
+      [cancelled.seller, cancelled.id],
+    ] as const;
+    for (const [user, id] of refused) {
+      expect(await outcomeOf(fulfilment.find(user, id, soon()))).toBe('order_not_found');
+      expect(await outcomeOf(set(user, id, 'packing'))).toBe('order_not_found');
+    }
+    expect(await listed(unpaid.seller, 'confirmed')).toEqual([]);
+    expect(await statesOf(paid.buyer)).toEqual(['confirmed']);
+    // Only the buyer confirms the arrival.
+    await set(paid.seller, paid.id, 'packing');
+    await set(paid.seller, paid.id, 'shipping');
+    const attempt = receipt.confirm(paid.seller, paid.id, soon());
+    expect(await outcomeOf(attempt)).toBe('order_not_found');
+    expect(await statesOf(paid.buyer)).toEqual(['shipping']);
+  });
+
+  it('lets a suspended shop finish its paid orders', async () => {
+    const { id, seller, shop } = await paidOrder();
+    await admin.query(
+      `UPDATE vendor.shops SET status = 'suspended', suspension_reason = 'x' WHERE id = $1`,
+      [shop.id],
+    );
+    for (const step of ['packing', 'shipping']) await set(seller, id, step);
+    expect(await fulfilment.find(seller, id, soon())).toMatchObject({ status: 'shipping' });
+  });
+
+  it('never both ships and refunds an order', async () => {
+    const stock = app.get(StockReservations, { strict: false });
+    const all = await many(10, () => paidOrder('packing'));
+    await Promise.all(
+      all.flatMap(({ id, seller }) => [
+        outcomeOf(set(seller, id, 'shipping')),
+        // What a refund will do.
+        orders.moveTo(id, 'refunded', soon()).then(async (state) => {
+          if (state === 'refunded') expect(await stock.release(id, soon())).toBe('released');
+        }),
+      ]),
+    );
+    for (const { buyer, product } of all) {
+      const [state] = await statesOf(buyer);
+      expect(['shipping', 'refunded']).toContain(state);
+      expect(await stockOf(product)).toEqual(state === 'shipping' ? [4, 0] : [5, 0]);
+    }
+  });
+
+  it('finishes shipping after a crash at any step', async () => {
+    const stock = app.get(StockReservations, { strict: false });
+    const crashes = [
+      () => breakOnce(orders, 'moveTo')('after'),
+      () => breakOnce(stock, 'ship')('before'),
+      () => breakOnce(stock, 'ship')('after'),
+      () => breakOnce(orders, 'markStockShipped')('before'),
+    ];
+    for (const crash of crashes) {
+      // The cleanup repairs it, also when the order went on meanwhile. So does a repeated request.
+      for (const next of ['nothing', 'delivered', 'completed', 'repeat']) {
+        const { id, buyer, seller, product } = await paidOrder('packing');
+        crash();
+        expect(await outcomeOf(set(seller, id, 'shipping'))).toBe('crash');
+        expect(await statesOf(buyer)).toEqual(['shipping']);
+        if (next === 'delivered') await set(seller, id, 'delivered');
+        if (next === 'completed') await receipt.confirm(buyer, id, soon());
+        if (next === 'repeat') await set(seller, id, 'shipping');
+        else {
+          expect((await orders.findStale(100, soon())).unshipped).toEqual([id]);
+          expect(await clean()).toMatchObject({ shipped: 1, failures: [] });
+        }
+        expect(await stockOf(product)).toEqual([4, 0]);
+        expect((await orders.findStale(100, soon())).unshipped).toEqual([]);
+      }
+    }
+  });
+
+  it('completes delivered orders after their time, with several cleanups at once', async () => {
+    const [due, current] = [
+      await many(10, () => paidOrder('delivered')),
+      await paidOrder('delivered'),
+    ];
+    await Promise.all(due.map(({ buyer }) => age('completes_at', buyer, '1 second')));
+    const [first, ...rest] = due;
+    const [confirmed, ...results] = await Promise.all([
+      receipt.confirm(first!.buyer, first!.id, soon()),
+      ...Array.from({ length: 3 }, clean),
+    ]);
+    expect(confirmed.status).toBe('completed');
+    for (const { failures } of results) expect(failures).toEqual([]);
+    for (const { buyer } of rest) expect(await statesOf(buyer)).toEqual(['completed']);
+    expect(await statesOf(current.buyer)).toEqual(['delivered']);
+  });
+});
+
 describe('orders with PostgreSQL', () => {
-  const seed = (buyer: string, count: number, status = 'completed') =>
+  const seed = (
+    buyer: string,
+    count: number,
+    status = 'completed',
+    shopId: string = randomUUID(),
+  ) =>
     admin.query(
       `WITH added AS (
          INSERT INTO orders.orders
            (buyer_id, idempotency_key, status, shop_id, shop_name, shop_slug, recipient_name,
-            recipient_phone, recipient_address, total, created_at, updated_at, expires_at, cancel_reason)
-         SELECT $1, gen_random_uuid(), $3::text, gen_random_uuid(), 'x', 'x', 'x', 'x', 'x', 1000,
+            recipient_phone, recipient_address, total, created_at, updated_at, expires_at,
+            stock_shipped_at, cancel_reason)
+         SELECT $1, gen_random_uuid(), $3::text, $4::uuid, 'x', 'x', 'x', 'x', 'x', 1000,
            '2026-01-01T00:00:00.1236Z'::timestamptz + (n / 10) * interval '1 second', now(),
-           now() + interval '1 hour', CASE WHEN $3::text = 'cancelled' THEN 'buyer' END
+           now() + interval '1 hour', now(), CASE WHEN $3::text = 'cancelled' THEN 'buyer' END
          FROM generate_series(1, $2::int) AS n RETURNING id)
        INSERT INTO orders.items SELECT id, gen_random_uuid(), 0, 'x', 1000, 1 FROM added`,
-      [buyer, count, status],
+      [buyer, count, status, shopId],
     );
 
-  it('are listed in pages, the newest first, also with equal times', async () => {
-    const buyer = randomUUID();
-    await seed(buyer, 45);
-    await seed(buyer, 3, 'placing');
-    await seed(buyer, 3, 'abandoned');
-    await seed(randomUUID(), 5);
-    // The index returns rows in order, which would hide a missing sort.
-    const { rows } = await admin.query<{ indexdef: string }>(
-      `SELECT indexdef FROM pg_indexes WHERE indexname = 'orders_orders_buyer_idx'`,
-    );
-    await admin.query('DROP INDEX orders.orders_orders_buyer_idx');
-    const seen: { id: string; createdAt: Date }[] = [];
-    let cursor: string | undefined;
-    const sizes: number[] = [];
-    do {
-      const page = await views.list(buyer, cursor, soon());
-      seen.push(...page.items);
-      sizes.push(page.items.length);
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor);
-    await admin.query(rows[0]!.indexdef);
-    expect(sizes).toEqual([20, 20, 5]);
-    expect(new Set(seen.map(({ id }) => id)).size).toBe(45);
-    const sorted = seen.toSorted(
-      (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1),
-    );
-    expect(seen).toEqual(sorted);
-  });
+  it.each([
+    { reader: 'buyers', index: 'orders_orders_buyer_idx' },
+    { reader: 'shops', index: 'orders_orders_shop_idx' },
+  ])(
+    'are listed in pages for $reader, the newest first, also with equal times',
+    async ({ reader, index }) => {
+      const [buyer, shop] = [randomUUID(), await newShop()];
+      const isShop = reader === 'shops';
+      await seed(buyer, 45, 'completed', shop.id);
+      await seed(buyer, 3, 'placing', shop.id);
+      await seed(buyer, 3, 'abandoned', shop.id);
+      if (isShop) await seed(buyer, 3, 'confirmed', shop.id);
+      await seed(randomUUID(), 5);
+      // The index returns rows in order, which would hide a missing sort.
+      const { rows } = await admin.query<{ indexdef: string }>(
+        'SELECT indexdef FROM pg_indexes WHERE indexname = $1',
+        [index],
+      );
+      await admin.query(`DROP INDEX orders.${index}`);
+      const seen: { id: string; createdAt: Date }[] = [];
+      let cursor: string | undefined;
+      const sizes: number[] = [];
+      do {
+        const page = isShop
+          ? await fulfilment.list(shop.ownerId, { status: 'completed', cursor }, soon())
+          : await views.list(buyer, cursor, soon());
+        seen.push(...page.items);
+        sizes.push(page.items.length);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      await admin.query(rows[0]!.indexdef);
+      expect(sizes).toEqual([20, 20, 5]);
+      expect(new Set(seen.map(({ id }) => id)).size).toBe(45);
+      const sorted = seen.toSorted(
+        (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1),
+      );
+      expect(seen).toEqual(sorted);
+    },
+  );
 
   it('hide unfinished orders and those of others', async () => {
     const buyer = randomUUID();

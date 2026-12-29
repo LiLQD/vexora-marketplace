@@ -37,11 +37,10 @@ export class OrderCleanupTimer implements OnApplicationBootstrap, OnModuleDestro
     try {
       let more = true;
       while (more && !this.stop.signal.aborted) {
-        const { failures, ...result } = await this.cleanup.run(this.stop.signal);
-        const { expired, removed, released } = result;
-        more = result.more;
-        if (expired + removed + released > 0) {
-          this.logger.info({ expired, removed, released }, 'Orders cleaned up');
+        const { failures, more: isMore, ...counts } = await this.cleanup.run(this.stop.signal);
+        more = isMore;
+        if (Object.values(counts).some((count) => count > 0)) {
+          this.logger.info(counts, 'Orders cleaned up');
         }
         for (const error of failures)
           this.logger.warn({ error }, 'Order cleanup failed for one order');
