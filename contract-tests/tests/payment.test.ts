@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { newIp } from '../support/client.ts';
 import { PAYMENTS, WEBHOOK, pay, report, sign, startPayment } from '../support/payments.ts';
 import { describeRequestRules } from '../support/request-rules.ts';
 import { PAYMENT_SECRET } from '../support/stack.ts';
@@ -12,6 +14,7 @@ useStack();
 
 const PAYMENT = '/api/v1/payments/{id}';
 const ORDERS = '/api/v1/orders';
+const SHOP_ORDERS = '/api/v1/shop-orders';
 const UNKNOWN = '00000000-0000-4000-8000-000000000000';
 const ADMIN = 'admin@example.com';
 const TOTAL = 20_000;
@@ -35,6 +38,10 @@ async function newOrder(buyer: string): Promise<string> {
   return (await send('POST', ORDERS, '', details, buyer, { 'Idempotency-Key': randomUUID() })).id;
 }
 const view = (Cookie: string, id: string) => api.call('GET', PAYMENT.replace('{id}', id), { Cookie }, PAYMENT);
+/** The cleanup may already have returned the money. */
+const assertGoesBack = (status: string) => assert.ok(['refund_due', 'refunded'].includes(status), status);
+const refund = (Cookie: string, orders: string, id: string, headers = {}, ip?: string) =>
+  api.call('POST', `${orders}/${id}/refund`, { Cookie, ...headers }, `${orders}/{id}/refund`, ip);
 const orderStatus = async (Cookie: string, id: string) =>
   (await api.call('GET', `${ORDERS}/${id}`, { Cookie }, `${ORDERS}/{id}`)).json.status;
 const message = (payment_id: string, changes = {}) => ({ payment_id, transaction_id: randomUUID(), status: 'succeeded', amount: TOTAL, ...changes });
@@ -94,7 +101,9 @@ describe('payments', () => {
     assert.deepEqual((await view(buyer, first.id)).json, { ...first, status: 'failed' });
     const { json: second } = await startPayment(buyer, order);
     assert.equal((await report(message(second.id, { amount: 1 }))).status, 204);
-    assert.deepEqual((await view(buyer, second.id)).json, { ...second, status: 'refund_due', received_amount: 1 });
+    const { status, ...rest } = (await view(buyer, second.id)).json;
+    assertGoesBack(status);
+    assert.deepEqual({ ...rest, status: 'pending' }, { ...second, received_amount: 1 });
     assert.equal(await orderStatus(buyer, order), 'pending_payment');
     const third = await pay(buyer, order);
     assert.equal((await view(buyer, third)).json.status, 'paid');
@@ -103,9 +112,54 @@ describe('payments', () => {
     const { json: late } = await startPayment(buyer, cancelled);
     await api.call('POST', `${ORDERS}/${cancelled}/cancellation`, { Cookie: buyer }, `${ORDERS}/{id}/cancellation`);
     assert.equal((await report(message(late.id))).status, 204);
-    assert.equal((await view(buyer, late.id)).json.status, 'refund_due');
+    assertGoesBack((await view(buyer, late.id)).json.status);
     assert.equal(await orderStatus(buyer, cancelled), 'cancelled');
     assertError(await startPayment(buyer, cancelled), 409, 'order_not_payable');
+  });
+
+  test('are refunded for the buyer until packing, and for the seller until shipping', async () => {
+    const buyer = await logIn('refund@example.com');
+    const [early, packed, unpaid] = [await newOrder(buyer), await newOrder(buyer), await newOrder(buyer)];
+    const payment = await pay(buyer, early);
+    await pay(buyer, packed);
+    const reserved = async () => (await api.call('GET', `/api/v1/catalog/products/${bag}`, { Cookie: owner }, '/api/v1/catalog/products/{id}')).json.stock.reserved;
+    const before = await reserved();
+
+    assertError(await refund('', ORDERS, early), 401, 'unauthenticated');
+    assertError(await refund(buyer, ORDERS, early, { 'Sec-Fetch-Site': 'same-site' }), 403, 'cross_origin_request');
+    for (const id of [early, UNKNOWN, 'x']) {
+      assertError(await refund(owner, ORDERS, id), 404, 'order_not_found');
+      assertError(await refund(buyer, SHOP_ORDERS, id), 404, 'order_not_found');
+    }
+    assertError(await refund(buyer, ORDERS, unpaid), 409, 'order_not_refundable');
+    assertError(await refund(owner, SHOP_ORDERS, unpaid), 404, 'order_not_found');
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const reply = await refund(buyer, ORDERS, early);
+      assert.equal(reply.status, 200, reply.text);
+      const { status, ...rest } = reply.json;
+      assertGoesBack(status);
+      assert.deepEqual(rest, { order_id: early, amount: TOTAL });
+    }
+    const { json: ended } = await api.call('GET', `${ORDERS}/${early}`, { Cookie: buyer }, `${ORDERS}/{id}`);
+    assert.deepEqual([ended.status, ended.refund_reason], ['refunded', 'buyer']);
+    assert.equal(await reserved(), before - 2);
+
+    await send('PUT', `${SHOP_ORDERS}/{id}/status`, packed, { status: 'packing' }, owner);
+    assertError(await refund(buyer, ORDERS, packed), 409, 'order_not_refundable');
+    assert.equal((await refund(owner, SHOP_ORDERS, packed)).status, 200);
+    const { json: sold } = await api.call('GET', `${SHOP_ORDERS}/${packed}`, { Cookie: owner }, `${SHOP_ORDERS}/{id}`);
+    assert.deepEqual([sold.status, sold.refund_reason], ['refunded', 'seller']);
+
+    // Nobody has to ask for the money itself: the API returns it at most about 30 seconds later.
+    const deadline = Date.now() + 40_000;
+    while ((await view(buyer, payment)).json.status !== 'refunded' && Date.now() < deadline) await sleep(500);
+    assert.equal((await view(buyer, payment)).json.status, 'refunded');
+
+    const ip = newIp();
+    for (let i = 0; i < 60; i++) assert.equal((await refund(buyer, ORDERS, UNKNOWN, {}, ip)).status, 404);
+    assertError(await refund(owner, SHOP_ORDERS, UNKNOWN, {}, ip), 429, 'rate_limited');
+    for (const path of [ORDERS, SHOP_ORDERS]) assert.equal((await api.send(`${path}/${early}/refund`)).status, 405);
   });
 
   test('believe only fresh messages with the right signature', async () => {
@@ -144,7 +198,7 @@ describe('payments', () => {
   test('report database outages', async () => {
     const buyer = await logIn('outage@example.com');
     await stack.stopDatabase();
-    for (const reply of [await startPayment(buyer, UNKNOWN), await view(buyer, UNKNOWN), await report(message(UNKNOWN))]) {
+    for (const reply of [await startPayment(buyer, UNKNOWN), await view(buyer, UNKNOWN), await report(message(UNKNOWN)), await refund(buyer, ORDERS, UNKNOWN), await refund(buyer, SHOP_ORDERS, UNKNOWN)]) {
       assertError(reply, 503, 'database_unavailable');
     }
   });
