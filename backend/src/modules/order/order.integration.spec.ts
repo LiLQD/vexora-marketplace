@@ -20,6 +20,7 @@ import { CancelOrder } from './application/cancel-order.js';
 import { CleanUpOrders } from './application/clean-up-orders.js';
 import { ConfirmReceipt } from './application/confirm-receipt.js';
 import { FulfilOrders } from './application/fulfil-orders.js';
+import { OrderPayments } from './application/order-payments.js';
 import { PlaceOrder } from './application/place-order.js';
 import { ViewOrders } from './application/view-orders.js';
 import { OrderCleanupTimer } from './delivery/schedule/order-cleanup.timer.js';
@@ -35,6 +36,7 @@ let cancellation: CancelOrder;
 let cleanup: CleanUpOrders;
 let fulfilment: FulfilOrders;
 let receipt: ConfirmReceipt;
+let refunds: OrderPayments;
 
 const newApp = (url: string) => {
   const logger = createLogger('info', { write: () => undefined });
@@ -57,6 +59,7 @@ beforeAll(async () => {
   cleanup = app.get(CleanUpOrders, { strict: false });
   fulfilment = app.get(FulfilOrders, { strict: false });
   receipt = app.get(ConfirmReceipt, { strict: false });
+  refunds = app.get(OrderPayments, { strict: false });
   // The tests decide when the cleanup runs.
   await app.get(OrderCleanupTimer, { strict: false }).onModuleDestroy();
 }, 90_000);
@@ -197,7 +200,7 @@ describe('the order schema', () => {
   it('has its own history and no foreign keys to other modules, and is required at startup', async () => {
     await migrateUp(container.getConnectionUri());
     const history = await admin.query('SELECT 1 FROM orders.drizzle_migrations');
-    expect(history.rowCount).toBe(3);
+    expect(history.rowCount).toBe(4);
     const keys = await admin.query(
       `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'orders'::regnamespace
        AND (SELECT relnamespace FROM pg_class WHERE oid = confrelid) <> connamespace`,
@@ -734,21 +737,64 @@ describe('fulfilment with PostgreSQL', () => {
   });
 
   it('never both ships and refunds an order', async () => {
-    const stock = app.get(StockReservations, { strict: false });
     const all = await many(10, () => paidOrder('packing'));
     await Promise.all(
       all.flatMap(({ id, seller }) => [
         outcomeOf(set(seller, id, 'shipping')),
-        // What a refund will do.
-        orders.moveTo(id, 'refunded', soon()).then(async (state) => {
-          if (state === 'refunded') expect(await stock.release(id, soon())).toBe('released');
-        }),
+        refunds.refund(id, 'seller', soon()),
+        refunds.refund(id, 'buyer', soon()),
       ]),
     );
     for (const { buyer, product } of all) {
       const [state] = await statesOf(buyer);
       expect(['shipping', 'refunded']).toContain(state);
       expect(await stockOf(product)).toEqual(state === 'shipping' ? [4, 0] : [5, 0]);
+    }
+  });
+
+  it('refunds once, for buyers only until the seller packs', async () => {
+    const [early, packed] = [await paidOrder(), await paidOrder('packing')];
+    const outcomes = await many(10, () => refunds.refund(early.id, 'buyer', soon()));
+    expect(new Set(outcomes)).toEqual(new Set(['refunded']));
+    // The first reason stays.
+    expect(await refunds.refund(early.id, 'seller', soon())).toBe('refunded');
+    expect(await views.find(early.buyer, early.id, soon())).toMatchObject({
+      status: 'refunded',
+      refundReason: 'buyer',
+    });
+    expect(await stockOf(early.product)).toEqual([5, 0]);
+    expect(await listed(early.seller, 'refunded')).toEqual([early.id]);
+    expect(await outcomeOf(set(early.seller, early.id, 'packing'))).toBe('order_status_conflict');
+
+    expect(await refunds.refund(packed.id, 'buyer', soon())).toBe('refused');
+    expect(await stockOf(packed.product)).toEqual([5, 1]);
+    expect(await refunds.refund(packed.id, 'seller', soon())).toBe('refunded');
+    expect(await stockOf(packed.product)).toEqual([5, 0]);
+    // Money for a refunded order cannot pay for it again.
+    expect(await refunds.confirm(packed.id, soon())).toBe('closed');
+
+    const [unpaid, shipped] = [await newOrder(), await paidOrder('shipping')];
+    for (const { id } of [unpaid, shipped]) {
+      expect(await refunds.refund(id, 'seller', soon())).toBe('refused');
+    }
+  });
+
+  it('gives the stock of a refunded order back after a crash at any step', async () => {
+    const stock = app.get(StockReservations, { strict: false });
+    for (const crash of [
+      () => breakOnce(orders, 'refund')('after'),
+      () => breakOnce(stock, 'release')('before'),
+      () => breakOnce(stock, 'release')('after'),
+      () => breakOnce(orders, 'markStockReleased')('before'),
+    ]) {
+      const { id, buyer, product } = await paidOrder();
+      crash();
+      await expect(refunds.refund(id, 'buyer', soon())).rejects.toThrow('crash');
+      expect(await statesOf(buyer)).toEqual(['refunded']);
+      expect((await orders.findStale(100, soon())).unreleased).toEqual([id]);
+      expect(await clean()).toMatchObject({ released: 1, failures: [] });
+      expect(await stockOf(product)).toEqual([5, 0]);
+      expect((await orders.findStale(100, soon())).unreleased).toEqual([]);
     }
   });
 

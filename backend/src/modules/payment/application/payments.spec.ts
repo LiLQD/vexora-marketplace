@@ -6,9 +6,11 @@ import type {
   PaymentProvider,
   PaymentRepository,
   Report,
+  Unfinished,
 } from '../domain/payment.js';
 import { CleanUpPayments } from './clean-up-payments.js';
 import { ReceivePayment } from './receive-payment.js';
+import { RefundOrder } from './refund-order.js';
 import { StartPayment } from './start-payment.js';
 import { ViewPayments } from './view-payments.js';
 
@@ -22,6 +24,7 @@ const payment = (status: Payment['status'] = 'pending', id = ID): Payment => ({
   amount: vnd(1000),
   status,
   receivedAmount: null,
+  refundBy: null,
   createdAt: new Date(0),
 });
 const report: Report = {
@@ -36,10 +39,19 @@ const payments = {
   find: vi.fn<PaymentRepository['find']>(),
   record: vi.fn<PaymentRepository['record']>(),
   settle: vi.fn<PaymentRepository['settle']>(),
-  findUnsettled: vi.fn<PaymentRepository['findUnsettled']>(),
+  requestRefund: vi.fn<PaymentRepository['requestRefund']>(),
+  decideRefund: vi.fn<PaymentRepository['decideRefund']>(),
+  markRefunded: vi.fn<PaymentRepository['markRefunded']>(),
+  findUnfinished: vi.fn<PaymentRepository['findUnfinished']>(),
 };
-const orders = { find: vi.fn<Orders['find']>(), confirm: vi.fn<Orders['confirm']>() };
+const orders = {
+  find: vi.fn<Orders['find']>(),
+  findSold: vi.fn<Orders['findSold']>(),
+  confirm: vi.fn<Orders['confirm']>(),
+  refund: vi.fn<Orders['refund']>(),
+};
 const read = vi.fn<PaymentProvider['read']>();
+const sendBack = vi.fn<PaymentProvider['refund']>();
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -111,7 +123,7 @@ describe('receiving a payment', () => {
   });
 
   it('owes the money back when the order was cancelled', async () => {
-    orders.confirm.mockResolvedValue('cancelled');
+    orders.confirm.mockResolvedValue('closed');
     await receive();
     expect(payments.settle).toHaveBeenCalledExactlyOnceWith(ID, 'refund_due', signal);
   });
@@ -144,34 +156,107 @@ describe('receiving a payment', () => {
   });
 });
 
-describe('the payment cleanup', () => {
-  const cleanup = new CleanUpPayments(payments, orders);
+describe('refunding an order', () => {
+  const refunds = new RefundOrder(payments, orders);
+  const asked = (refundBy: 'buyer' | 'seller') => ({ ...payment('refunding'), refundBy });
+  const refused = { kind: 'conflict', code: 'order_not_refundable' };
+  beforeEach(() => {
+    orders.findSold.mockResolvedValue({ id: ORDER });
+    orders.refund.mockResolvedValue('refunded');
+  });
 
-  it('settles what is left, and goes on after a failure', async () => {
-    const all = Array.from({ length: 100 }, (_, i) => payment('received', String(i)));
-    payments.findUnsettled.mockResolvedValue(all);
-    const failure = new Error('x');
-    orders.confirm.mockRejectedValueOnce(failure).mockResolvedValueOnce('cancelled');
+  it('asks the order, and then owes the money', async () => {
+    payments.requestRefund
+      .mockResolvedValueOnce(asked('buyer'))
+      .mockResolvedValueOnce(payment('refund_due'));
+    await expect(refunds.byBuyer('user', ORDER, signal)).resolves.toEqual(payment('refund_due'));
+    expect(orders.find).toHaveBeenCalledExactlyOnceWith('user', ORDER, signal);
+    expect(orders.refund).toHaveBeenCalledExactlyOnceWith(ORDER, 'buyer', signal);
+    expect(payments.decideRefund).toHaveBeenCalledExactlyOnceWith(
+      ID,
+      'buyer',
+      'refund_due',
+      signal,
+    );
+  });
+
+  it('keeps the payment when the order refuses', async () => {
+    payments.requestRefund.mockResolvedValue(asked('seller'));
+    orders.refund.mockResolvedValue('refused');
+    await expect(refunds.bySeller('user', ORDER, signal)).rejects.toMatchObject(refused);
+    expect(orders.findSold).toHaveBeenCalledExactlyOnceWith('user', ORDER, signal);
+    expect(payments.decideRefund).toHaveBeenCalledExactlyOnceWith(ID, 'seller', 'paid', signal);
+  });
+
+  it('tells the order of its money, and answers an earlier request, before its own', async () => {
+    payments.requestRefund
+      .mockResolvedValueOnce(payment('received'))
+      .mockResolvedValueOnce(asked('buyer'))
+      .mockResolvedValueOnce(asked('seller'))
+      .mockResolvedValueOnce(payment('refund_due'));
+    orders.refund.mockResolvedValueOnce('refused');
+    await expect(refunds.bySeller('user', ORDER, signal)).resolves.toEqual(payment('refund_due'));
+    expect(payments.settle).toHaveBeenCalledExactlyOnceWith(ID, 'paid', signal);
+    expect(orders.refund.mock.calls.map(([, by]) => by)).toEqual(['buyer', 'seller']);
+  });
+
+  it('refuses an order without a payment', async () => {
+    payments.requestRefund.mockResolvedValue(undefined);
+    await expect(refunds.byBuyer('user', ORDER, signal)).rejects.toMatchObject(refused);
+    expect(orders.refund).not.toHaveBeenCalled();
+  });
+});
+
+describe('the payment cleanup', () => {
+  const cleanup = new CleanUpPayments(payments, orders, { refund: sendBack });
+  const debt = (paymentId: string) => ({ paymentId, transactionId: 't', amount: vnd(1000) });
+  const waiting = (work: Partial<Unfinished>) =>
+    payments.findUnfinished.mockResolvedValue({ received: [], refunding: [], owed: [], ...work });
+
+  it('settles payments, answers requests, and returns money', async () => {
+    waiting({
+      received: [payment('received', 'a')],
+      refunding: [{ ...payment('refunding', 'b'), refundBy: 'seller' }],
+      owed: [debt('c')],
+    });
+    orders.refund.mockResolvedValue('refunded');
     await expect(cleanup.run(signal)).resolves.toEqual({
-      settled: 99,
+      settled: 1,
+      decided: 1,
+      refunded: 1,
+      failures: [],
+      more: false,
+    });
+    const any = expect.any(AbortSignal);
+    expect(payments.settle).toHaveBeenCalledExactlyOnceWith('a', 'paid', any);
+    expect(payments.decideRefund).toHaveBeenCalledExactlyOnceWith('b', 'seller', 'refund_due', any);
+    expect(sendBack).toHaveBeenCalledExactlyOnceWith(debt('c'), any);
+    expect(payments.markRefunded).toHaveBeenCalledExactlyOnceWith('c', any);
+  });
+
+  it('still owes money that the provider did not return, and goes on', async () => {
+    const owed = Array.from({ length: 100 }, (_, i) => debt(String(i)));
+    waiting({ owed });
+    const failure = new Error('x');
+    sendBack.mockRejectedValueOnce(failure);
+    await expect(cleanup.run(signal)).resolves.toMatchObject({
+      refunded: 99,
       failures: [failure],
       more: false,
     });
-    expect(payments.settle.mock.calls.slice(0, 2).map(([id, to]) => [id, to])).toEqual([
-      ['1', 'refund_due'],
-      ['2', 'paid'],
-    ]);
-    await expect(cleanup.run(signal)).resolves.toMatchObject({ settled: 100, more: true });
+    expect(payments.markRefunded).not.toHaveBeenCalledWith('0', expect.anything());
+    await expect(cleanup.run(signal)).resolves.toMatchObject({ refunded: 100, more: true });
   });
 
   it('stops between payments, which is not a failure', async () => {
     const stop = new AbortController();
-    payments.findUnsettled.mockResolvedValue([payment('received'), payment('received')]);
+    waiting({ received: [payment('received'), payment('received')], owed: [debt('c')] });
     orders.confirm.mockImplementationOnce(async () => {
       stop.abort();
       throw new Error('aborted');
     });
     await expect(cleanup.run(stop.signal)).resolves.toMatchObject({ settled: 0, failures: [] });
     expect(orders.confirm).toHaveBeenCalledOnce();
+    expect(sendBack).not.toHaveBeenCalled();
   });
 });

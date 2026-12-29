@@ -37,6 +37,7 @@ const saved = (changes: Partial<SavedOrder> = {}): SavedOrder => ({
   expiresAt: null,
   completesAt: null,
   cancelReason: null,
+  refundReason: null,
   ...changes,
 });
 const placed = { ...saved(), status: 'pending_payment', expiresAt: createdAt } as Order;

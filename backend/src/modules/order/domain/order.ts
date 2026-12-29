@@ -1,7 +1,7 @@
 import { type Vnd, vnd } from '../../../shared/money/vnd.js';
 import type { Position } from '../../../shared/paging/page.js';
 import { plainTextProblem, tidyText } from '../../../shared/text/plain-text.js';
-import type { OrderState, OrderStatus, ShopStatus } from './order-status.js';
+import type { OrderState, OrderStatus, RefundReason, ShopStatus } from './order-status.js';
 
 export type OrderItem = { productId: string; name: string; price: Vnd; quantity: number };
 export type OrderShop = { id: string; name: string; slug: string };
@@ -34,6 +34,8 @@ export type Order = OrderDraft & {
   completesAt: Date | null;
   /** Null unless the order is cancelled. */
   cancelReason: CancelReason | null;
+  /** Who asked for the refund. Null unless the order is refunded. */
+  refundReason: RefundReason | null;
 };
 /** An order that may still be unfinished. */
 export type SavedOrder = Omit<Order, 'status'> & { status: OrderState };
@@ -68,7 +70,7 @@ export type StaleOrders = {
   overdue: string[];
   /** Nobody waits for them any more. */
   unfinished: string[];
-  /** Cancelled, but their stock may still be held. */
+  /** Cancelled or refunded, but their stock may still be held. */
   unreleased: string[];
   /** Shipped, but their items may still count as stock. */
   unshipped: string[];
@@ -96,7 +98,7 @@ export interface OrderRepository {
    */
   moveTo(
     orderId: string,
-    to: Exclude<OrderState, 'cancelled'>,
+    to: Exclude<OrderState, 'cancelled' | 'refunded'>,
     signal: AbortSignal,
   ): Promise<OrderState | undefined>;
   /** Like moveTo(). An order that is already cancelled keeps its reason. */
@@ -105,7 +107,13 @@ export interface OrderRepository {
     reason: CancelReason,
     signal: AbortSignal,
   ): Promise<OrderState | undefined>;
-  /** Records that a cancelled order holds nothing any more. */
+  /** Like moveTo(), if canRefund() allows it. An order that is already refunded keeps its reason. */
+  refund(
+    orderId: string,
+    reason: RefundReason,
+    signal: AbortSignal,
+  ): Promise<OrderState | undefined>;
+  /** Records that a cancelled or refunded order holds nothing any more. */
   markStockReleased(orderId: string, signal: AbortSignal): Promise<void>;
   /** Records that the items of a shipped order no longer count as stock. */
   markStockShipped(orderId: string, signal: AbortSignal): Promise<void>;
