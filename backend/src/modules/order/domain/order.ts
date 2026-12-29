@@ -8,6 +8,13 @@ export type OrderShop = { id: string; name: string; slug: string };
 /** Personal data: it must never be logged. */
 export type Recipient = { name: string; phone: string; address: string };
 
+/** How long a buyer may take to pay, while the stock is held. */
+export const PAYMENT_MINUTES = 30;
+/** After this time nobody waits for an unfinished order any more. */
+export const UNFINISHED_MINUTES = 5;
+
+export type CancelReason = 'buyer' | 'expired';
+
 /** Everything here is a copy, so later changes to a product or shop do not reach it. */
 export type OrderDraft = {
   shop: OrderShop;
@@ -15,7 +22,15 @@ export type OrderDraft = {
   total: Vnd;
   recipient: Recipient;
 };
-export type Order = OrderDraft & { id: string; status: OrderStatus; createdAt: Date };
+export type Order = OrderDraft & {
+  id: string;
+  status: OrderStatus;
+  createdAt: Date;
+  /** When the order is cancelled if it is still unpaid. Null while it is unfinished. */
+  expiresAt: Date | null;
+  /** Null unless the order is cancelled. */
+  cancelReason: CancelReason | null;
+};
 /** An order that may still be unfinished. */
 export type SavedOrder = Omit<Order, 'status'> & { status: OrderState };
 export type OrderSummary = Omit<Order, 'items' | 'recipient'>;
@@ -44,6 +59,15 @@ function phoneProblem(phone: string): string | undefined {
   return /^0[1-9]\d{8,9}$/.test(phone) ? undefined : 'must be a Vietnamese phone number';
 }
 
+export type StaleOrders = {
+  /** Unpaid, and their time is up. */
+  overdue: string[];
+  /** Nobody waits for them any more. */
+  unfinished: string[];
+  /** Cancelled, but their stock may still be held. */
+  unreleased: string[];
+};
+
 /** An aborted signal must leave no later effect. */
 export interface OrderRepository {
   findByKey(buyerId: string, key: string, signal: AbortSignal): Promise<SavedOrder | undefined>;
@@ -59,9 +83,23 @@ export interface OrderRepository {
   ): Promise<SavedOrder | undefined>;
   /**
    * Changes the state if canMove() allows it. Returns the state afterwards, or
-   * undefined if there is no such order.
+   * undefined if there is no such order. The time to pay starts with 'pending_payment'.
    */
-  moveTo(orderId: string, to: OrderState, signal: AbortSignal): Promise<OrderState | undefined>;
+  moveTo(
+    orderId: string,
+    to: Exclude<OrderState, 'cancelled'>,
+    signal: AbortSignal,
+  ): Promise<OrderState | undefined>;
+  /** Like moveTo(). An order that is already cancelled keeps its reason. */
+  cancel(
+    orderId: string,
+    reason: CancelReason,
+    signal: AbortSignal,
+  ): Promise<OrderState | undefined>;
+  /** Records that a cancelled order holds nothing any more. */
+  markStockReleased(orderId: string, signal: AbortSignal): Promise<void>;
+  /** The IDs of orders that need the cleanup, the oldest first, at most `limit` of each kind. */
+  findStale(limit: number, signal: AbortSignal): Promise<StaleOrders>;
   /** Deletes an abandoned order, which frees its key. Does nothing to other orders. */
   deleteAbandoned(orderId: string, signal: AbortSignal): Promise<void>;
   /** The newest first, starting behind a position. Leaves out unfinished orders. */

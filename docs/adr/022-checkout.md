@@ -37,9 +37,9 @@ Alternatives considered:
 
 ## Consequences
 
-Until orders expire (feature 2 of the [roadmap](../order-roadmap.md)), an unpaid order holds its stock forever. So does an order that failed after step 2 and was never retried.
+An unpaid order holds stock, and so does an order that failed after step 2 and is never retried. [ADR 023](023-order-expiry.md) ends both.
 
-An unfinished order keeps the price that the buyer confirmed, even if the retry comes much later.
+An unfinished order keeps the price that the buyer confirmed until it is removed.
 
 If only the last step fails, the buyer gets an error although the order exists. It is in their list, and repeating the request returns it.
 

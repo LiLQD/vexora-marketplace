@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.17.0
+  version: 0.18.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -1647,6 +1647,37 @@ paths:
         '404': {$ref: '#/components/responses/OrderNotFound'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/orders/{id}/cancellation:
+    post:
+      operationId: cancelOrder
+      summary: Cancel an unpaid order
+      description: >-
+        Gives the stock back. The items do not return to the cart. Can be
+        repeated, also after a 503. An order that is already cancelled stays as it
+        is. An order of someone else returns the same 404 as an unknown one.
+        Requests that a browser sends for another origin are refused. Sixty
+        cancellations/minute/peer IP. Needs no body.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The cancelled order
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '409': {$ref: '#/components/responses/OrderNotCancellable'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-session}
@@ -1832,11 +1863,11 @@ components:
     OrderStatus:
       type: string
       enum: [pending_payment, confirmed, packing, shipping, delivered, completed, cancelled, refunded]
-      description: Only pending_payment occurs until payments exist.
+      description: Only pending_payment and cancelled occur until payments exist.
     OrderSummary:
       type: object
       additionalProperties: false
-      required: [id, status, shop, total, created_at]
+      required: [id, status, shop, total, created_at, expires_at, cancel_reason]
       properties:
         id: {type: string, format: uuid}
         status: {$ref: '#/components/schemas/OrderStatus'}
@@ -1850,10 +1881,15 @@ components:
             slug: {type: string}
         total: {type: integer, minimum: 1000, description: Whole VND}
         created_at: {type: string, format: date-time}
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: When an unpaid order is cancelled, 30 minutes after it was placed. It can take a little longer. Null for other orders.
+        cancel_reason: {type: [string, 'null'], enum: [buyer, expired, null], description: Null unless the order is cancelled}
     Order:
       type: object
       additionalProperties: false
-      required: [id, status, shop, total, created_at, items, recipient]
+      required: [id, status, shop, total, created_at, expires_at, cancel_reason, items, recipient]
       properties:
         id: {type: string, format: uuid}
         status: {$ref: '#/components/schemas/OrderStatus'}
@@ -1867,6 +1903,11 @@ components:
             slug: {type: string}
         total: {type: integer, minimum: 1000, description: Whole VND}
         created_at: {type: string, format: date-time}
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: When an unpaid order is cancelled, 30 minutes after it was placed. It can take a little longer. Null for other orders.
+        cancel_reason: {type: [string, 'null'], enum: [buyer, expired, null], description: Null unless the order is cancelled}
         items:
           type: array
           minItems: 1
@@ -2188,6 +2229,13 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
     OrderTooLarge:
       description: 'body_too_large: exceeds 8192 bytes'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    OrderNotCancellable:
+      description: 'order_not_cancellable: the order is already paid'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:

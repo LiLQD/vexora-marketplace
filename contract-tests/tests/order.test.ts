@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { describe, test } from 'node:test';
+import { newIp } from '../support/client.ts';
 import { describeRequestRules } from '../support/request-rules.ts';
 import {
   LOGIN, PASSWORD, UUID_V4, activate, api, assertCleanLogs, assertError, countBy, rememberSecret, sessionCookie, stack, useStack,
@@ -10,6 +11,7 @@ useStack();
 
 const ORDERS = '/api/v1/orders';
 const ORDER = '/api/v1/orders/{id}';
+const CANCELLATION = '/api/v1/orders/{id}/cancellation';
 const CART = '/api/v1/cart';
 const ITEM = '/api/v1/cart/items/{id}';
 const CATEGORIES = '/api/v1/catalog/admin/categories';
@@ -50,6 +52,8 @@ const fill = (Cookie: string, id: string, quantity: number) => change('PUT', ITE
 const cart = async (Cookie: string) => (await api.call('GET', CART, { Cookie })).json;
 const list = (Cookie: string, query = '') => api.send(`${ORDERS}${query}`, { headers: { Cookie } });
 const view = (Cookie: string, id: string) => api.call('GET', ORDER.replace('{id}', id), { Cookie }, ORDER);
+const cancel = (Cookie: string, id: string, headers = {}, ip?: string) =>
+  api.call('POST', CANCELLATION.replace('{id}', id), { Cookie, ...headers }, CANCELLATION, ip);
 const details = (shop: string, expected_total: unknown) =>
   ({ shop, recipient_name: RECIPIENT.name, phone: '+84 912 345 678', address: RECIPIENT.address, expected_total });
 const place = (Cookie: string, body: object, key: string = randomUUID(), headers = {}) =>
@@ -88,7 +92,10 @@ describe('orders', () => {
     assert.match(order.id, UUID_V4);
     const summary = {
       id: order.id, status: 'pending_payment', shop: { name: 'Shop order-one', slug: 'order-one' }, total: 303_000, created_at: order.created_at,
+      expires_at: order.expires_at, cancel_reason: null,
     };
+    const minutes = (Date.parse(order.expires_at) - Date.parse(order.created_at)) / 60_000;
+    assert.ok(minutes >= 30 && minutes < 31, String(minutes));
     assert.deepEqual(order, {
       ...summary,
       items: [
@@ -141,6 +148,38 @@ describe('orders', () => {
     assertError(await place(owner, details('refusing', 25_000)), 409, 'own_shop');
   });
 
+  test('can be cancelled until they are paid', async () => {
+    const owner = await seller('cancelling');
+    const bag = await product(owner, 'Bag', 10_000, 1);
+    const buyer = await logIn('cancel@example.com');
+    await fill(buyer, bag, 1);
+    const key = randomUUID();
+    const { json: order } = await place(buyer, details('cancelling', 10_000), key);
+    assertError(await cancel('', order.id), 401, 'unauthenticated');
+    assertError(await cancel(buyer, order.id, { 'Sec-Fetch-Site': 'same-site' }), 403, 'cross_origin_request');
+    for (const id of [order.id, UNKNOWN, 'x']) assertError(await cancel(owner, id), 404, 'order_not_found');
+    assert.deepEqual((await view(buyer, order.id)).json, order);
+
+    const cancelled = { ...order, status: 'cancelled', expires_at: null, cancel_reason: 'buyer' };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const reply = await cancel(buyer, order.id);
+      assert.equal(reply.status, 200, reply.text);
+      assert.deepEqual(reply.json, cancelled);
+    }
+    assert.deepEqual((await place(buyer, details('cancelling', 10_000), key)).json, cancelled);
+    // The last one is free again, and the cart stays empty.
+    assert.equal((await cart(buyer)).total, 0);
+    await fill(buyer, bag, 1);
+    assert.equal((await place(buyer, details('cancelling', 10_000))).status, 201);
+
+    const ip = newIp();
+    for (let i = 0; i < 60; i++) assert.equal((await cancel(buyer, UNKNOWN, {}, ip)).status, 404);
+    assertError(await cancel(buyer, UNKNOWN, {}, ip), 429, 'rate_limited');
+    for (const method of ['GET', 'PUT', 'DELETE']) {
+      assert.equal((await api.send(CANCELLATION.replace('{id}', order.id), { method })).status, 405);
+    }
+  });
+
   test('need a session, the same site, a key, and valid details', async () => {
     const buyer = await logIn('strict@example.com');
     const valid = details('some-shop', 1_000);
@@ -167,7 +206,7 @@ describe('orders', () => {
   test('report database outages', async () => {
     const buyer = await logIn('outage@example.com');
     await stack.stopDatabase();
-    for (const reply of [await place(buyer, details('some-shop', 1_000)), await api.call('GET', ORDERS, { Cookie: buyer }), await view(buyer, UNKNOWN)]) {
+    for (const reply of [await place(buyer, details('some-shop', 1_000)), await api.call('GET', ORDERS, { Cookie: buyer }), await view(buyer, UNKNOWN), await cancel(buyer, UNKNOWN)]) {
       assertError(reply, 503, 'database_unavailable');
     }
   });

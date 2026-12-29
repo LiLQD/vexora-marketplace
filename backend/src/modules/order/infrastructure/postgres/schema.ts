@@ -1,5 +1,6 @@
 import { integer, pgSchema, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { vndColumn } from '../../../../shared/database/vnd-column.js';
+import type { CancelReason } from '../../domain/order.js';
 import type { OrderState } from '../../domain/order-status.js';
 
 // Describes migrations/orders for typed queries; the SQL files define the schema.
@@ -21,6 +22,10 @@ export const orders = schema.table('orders', {
   total: vndColumn('total').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, precision: 3 }),
+  cancelReason: text('cancel_reason').$type<CancelReason>(),
+  /** Null for a cancelled order whose stock may still be held. */
+  stockReleasedAt: timestamp('stock_released_at', { withTimezone: true }),
 });
 
 export const items = schema.table(

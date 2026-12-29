@@ -34,7 +34,7 @@ export interface Stock {
     signal: AbortSignal,
   ): Promise<'reserved' | 'order_closed' | 'order_changed' | { short: unknown[] }>;
   /** Afterwards the order can never reserve again. */
-  release(orderId: string, signal: AbortSignal): Promise<unknown>;
+  release(orderId: string, signal: AbortSignal): Promise<'released' | 'already_shipped'>;
 }
 
 /** Implemented by vendor. */

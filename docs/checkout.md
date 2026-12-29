@@ -37,13 +37,13 @@ Run the first command again with the same `KEY`: it returns the same order.
 - The phone number must be Vietnamese. It is stored as digits starting with 0.
 - An order keeps the names and prices of the moment it was placed.
 - The list has the newest first, twenty per page. The recipient is only shown with a single order.
+- An unpaid order can be [cancelled, and expires](order-cancellation.md) after 30 minutes.
 - An order of someone else looks like one that does not exist: 404 `order_not_found`.
 - Names, phone numbers, and addresses are never logged.
 - Limit per process and address: 20 orders per minute.
 
 ## Known limits
 
-- An unpaid order holds its stock without a time limit, and cannot be cancelled yet. That is feature 2.
 - Orders stay in `pending_payment` until the `payment` module exists.
 - There are no shipping fees, and addresses are free text.
 - Sellers cannot see their orders yet. That is feature 3.

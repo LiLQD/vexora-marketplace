@@ -1,11 +1,15 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { PinoLogger } from 'nestjs-pino';
 import { Database } from '../../shared/database/database.js';
 import { Baskets } from '../cart/index.js';
 import { StockReservations } from '../catalog/index.js';
 import { OpenShops, SellerShops } from '../vendor/index.js';
+import { CancelOrder } from './application/cancel-order.js';
+import { CleanUpOrders } from './application/clean-up-orders.js';
 import { PlaceOrder } from './application/place-order.js';
 import { ViewOrders } from './application/view-orders.js';
 import { OrderController } from './delivery/http/order.controller.js';
+import { OrderCleanupTimer } from './delivery/schedule/order-cleanup.timer.js';
 import { PostgresOrderRepository } from './infrastructure/postgres/postgres-order.repository.js';
 
 type Needed = Record<'iam' | 'vendor' | 'catalog' | 'cart', DynamicModule>;
@@ -39,6 +43,27 @@ export class OrderModule {
           provide: ViewOrders,
           useFactory: (orders: PostgresOrderRepository) => new ViewOrders(orders),
           inject: [PostgresOrderRepository],
+        },
+        {
+          provide: CancelOrder,
+          useFactory: (
+            orders: PostgresOrderRepository,
+            views: ViewOrders,
+            stock: StockReservations,
+          ) => new CancelOrder(orders, views, stock),
+          inject: [PostgresOrderRepository, ViewOrders, StockReservations],
+        },
+        {
+          provide: CleanUpOrders,
+          useFactory: (orders: PostgresOrderRepository, stock: StockReservations) =>
+            new CleanUpOrders(orders, stock),
+          inject: [PostgresOrderRepository, StockReservations],
+        },
+        {
+          provide: OrderCleanupTimer,
+          useFactory: (cleanup: CleanUpOrders, logger: PinoLogger) =>
+            new OrderCleanupTimer(cleanup, logger),
+          inject: [CleanUpOrders, PinoLogger],
         },
       ],
     };

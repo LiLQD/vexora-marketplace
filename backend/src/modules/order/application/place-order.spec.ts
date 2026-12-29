@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { vnd } from '../../../shared/money/vnd.js';
 import type { Basket, Baskets, Sellers, Shops, Stock } from '../domain/checkout.js';
-import type { OrderRepository, SavedOrder } from '../domain/order.js';
+import type { Order, OrderRepository, SavedOrder } from '../domain/order.js';
 import { PlaceOrder } from './place-order.js';
 
 const BUYER = 'buyer';
@@ -34,8 +34,11 @@ const saved = (changes: Partial<SavedOrder> = {}): SavedOrder => ({
   total: TOTAL,
   recipient,
   createdAt,
+  expiresAt: null,
+  cancelReason: null,
   ...changes,
 });
+const placed = { ...saved(), status: 'pending_payment', expiresAt: createdAt } as Order;
 const basket = (): Basket => ({
   shop,
   items: items.map((item) => ({ ...item, status: 'available' })),
@@ -45,6 +48,9 @@ const orders = {
   findByKey: vi.fn<OrderRepository['findByKey']>(),
   create: vi.fn<OrderRepository['create']>(),
   moveTo: vi.fn<OrderRepository['moveTo']>(),
+  cancel: vi.fn<OrderRepository['cancel']>(),
+  markStockReleased: vi.fn<OrderRepository['markStockReleased']>(),
+  findStale: vi.fn<OrderRepository['findStale']>(),
   deleteAbandoned: vi.fn<OrderRepository['deleteAbandoned']>(),
   list: vi.fn<OrderRepository['list']>(),
   find: vi.fn<OrderRepository['find']>(),
@@ -65,6 +71,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   orders.create.mockResolvedValue(saved());
   orders.moveTo.mockImplementation(async (_, to) => to);
+  orders.find.mockResolvedValue(placed);
   baskets.find.mockResolvedValue(basket());
   stock.reserve.mockResolvedValue('reserved');
   shops.findMany.mockResolvedValue(new Map([[shop.id, shop]]));
@@ -72,7 +79,8 @@ beforeEach(() => {
 
 describe('placing an order', () => {
   it('saves copies, holds the stock, and then empties that part of the cart', async () => {
-    await expect(place()).resolves.toEqual(saved({ status: 'pending_payment' }));
+    await expect(place()).resolves.toBe(placed);
+    expect(orders.find).toHaveBeenCalledExactlyOnceWith(BUYER, 'order-1', signal);
     const draft = { shop, items, total: TOTAL, recipient };
     expect(orders.create).toHaveBeenCalledExactlyOnceWith(BUYER, KEY, draft, signal);
     expect(stock.reserve).toHaveBeenCalledExactlyOnceWith('order-1', quantities, signal);
@@ -141,6 +149,7 @@ describe('placing an order', () => {
 describe('sending a request again', () => {
   it('returns the order as it is now, and only repeats the cart', async () => {
     orders.findByKey.mockResolvedValue(saved({ status: 'shipping' }));
+    orders.find.mockResolvedValue({ ...placed, status: 'shipping' });
     await expect(place()).resolves.toMatchObject({ id: 'order-1', status: 'shipping' });
     expect(baskets.find).not.toHaveBeenCalled();
     expect(stock.reserve).not.toHaveBeenCalled();
