@@ -5,7 +5,7 @@ Status: Approved on 2026-12-29. Each feature needs its own plan and approval.
 | Feature | Result | State |
 | --- | --- | --- |
 | 1. [Checkout](checkout.md) | A buyer orders the items of one shop from the cart, and views their orders | Implemented |
-| 2. Cancelling and expiry | A buyer cancels an unpaid order. Unpaid and unfinished orders expire and give their stock back | Planned |
+| 2. [Cancelling and expiry](order-cancellation.md) | A buyer cancels an unpaid order. Unpaid and unfinished orders expire and give their stock back | Implemented |
 | 3. Fulfilment | Sellers pack and ship paid orders, and buyers confirm the arrival | Planned |
 
 Not included in v1: vouchers, shipping fees, saved addresses, partial cancellations, and returns.
@@ -26,5 +26,5 @@ Every other change is refused. Before payment an order is cancelled; afterwards 
 
 ## Left open
 
-- Nothing removes orders in `placing` or `abandoned` that are never retried. Feature 2 must release their stock too, and in the order that ADR 022 describes.
+- `payment` must check `expires_at`, and return money that arrives for a cancelled order ([ADR 023](adr/023-order-expiry.md)).
 - Feature 3 needs an index by shop, and must call `ship` in catalog's `StockReservations`.
