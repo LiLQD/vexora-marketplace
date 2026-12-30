@@ -13,6 +13,7 @@ import { DeactivateAccount } from './application/deactivate-account.js';
 import { LogIn } from './application/log-in.js';
 import { LogOut } from './application/log-out.js';
 import { ManageSessions } from './application/manage-sessions.js';
+import { PublicNames } from './application/public-names.js';
 import { RegisterUser } from './application/register-user.js';
 import { RequestEmailChange } from './application/request-email-change.js';
 import { RequestPasswordReset, RequestVerification } from './application/request-email-token.js';
@@ -60,7 +61,7 @@ export class IamModule {
         AccountStatusController,
       ],
       // Lets other modules use SessionGuard, AdminGuard, and @CurrentUser().
-      exports: [ActiveUsers, AuthenticateSession, UserContacts],
+      exports: [ActiveUsers, AuthenticateSession, PublicNames, UserContacts],
       providers: [
         Argon2PasswordHasher,
         LoginAttempts,
@@ -113,6 +114,11 @@ export class IamModule {
         {
           provide: ActiveUsers,
           useFactory: (users: PostgresUserRepository) => new ActiveUsers(users),
+          inject: [PostgresUserRepository],
+        },
+        {
+          provide: PublicNames,
+          useFactory: (users: PostgresUserRepository) => new PublicNames(users),
           inject: [PostgresUserRepository],
         },
         {

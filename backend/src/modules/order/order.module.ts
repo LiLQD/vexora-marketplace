@@ -6,6 +6,7 @@ import { StockReservations } from '../catalog/index.js';
 import { OpenShops, SellerShops } from '../vendor/index.js';
 import { CancelOrder } from './application/cancel-order.js';
 import { CleanUpOrders } from './application/clean-up-orders.js';
+import { CompletedPurchases } from './application/completed-purchases.js';
 import { ConfirmReceipt } from './application/confirm-receipt.js';
 import { FulfilOrders } from './application/fulfil-orders.js';
 import { OrderPayments } from './application/order-payments.js';
@@ -25,7 +26,7 @@ export class OrderModule {
     return {
       module: OrderModule,
       imports: [iam, vendor, catalog, cart],
-      exports: [OrderPayments],
+      exports: [CompletedPurchases, OrderPayments],
       controllers: [OrderController, ShopOrderController],
       providers: [
         {
@@ -82,6 +83,11 @@ export class OrderModule {
             stock: StockReservations,
           ) => new OrderPayments(orders, views, sales, stock),
           inject: [PostgresOrderRepository, ViewOrders, FulfilOrders, StockReservations],
+        },
+        {
+          provide: CompletedPurchases,
+          useFactory: (orders: PostgresOrderRepository) => new CompletedPurchases(orders),
+          inject: [PostgresOrderRepository],
         },
         {
           provide: CleanUpOrders,
