@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import type { Logger } from 'pino';
 import { CartModule } from './modules/cart/index.js';
 import { CatalogModule } from './modules/catalog/index.js';
+import { EngagementModule } from './modules/engagement/index.js';
 import { IamModule } from './modules/iam/index.js';
 import { OrderModule } from './modules/order/index.js';
 import { PaymentModule } from './modules/payment/index.js';
@@ -31,6 +32,7 @@ export class AppModule {
         cart,
         order,
         PaymentModule.forRoot({ iam, vendor, order }, config.payments),
+        EngagementModule.forRoot({ iam, catalog, order }),
       ],
     };
   }
