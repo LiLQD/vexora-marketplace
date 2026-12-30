@@ -128,6 +128,11 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Refunds](docs/refunds.md)
 - [Seller wallet](docs/seller-wallet.md)
 
+## Engagement
+
+- [Roadmap](docs/engagement-roadmap.md)
+- [Product reviews](docs/product-reviews.md)
+
 ## Architecture decisions
 
 - [Money as int64 in VND](docs/adr/001-money-as-int64.md)
@@ -157,6 +162,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - [Paying through a provider](docs/adr/025-payments.md)
 - [Refunds](docs/adr/026-refunds.md)
 - [Seller wallet](docs/adr/027-seller-wallet.md)
+- [Product reviews](docs/adr/028-product-reviews.md)
 
 ## Evolution log
 
@@ -186,3 +192,4 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Paying: signed messages from a simulated provider confirm an order once, and money that cannot pay for it is never lost.
 - Refunds: an order is never both shipped and refunded, and a repeated refund cannot pay twice.
 - Seller wallet: every balance is explained by a ledger, and many withdrawals at once cannot overdraw it.
+- Product reviews: only buyers who received a product can rate it, once each, and the average is never out of date.
