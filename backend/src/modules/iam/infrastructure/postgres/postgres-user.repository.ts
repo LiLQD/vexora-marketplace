@@ -1,5 +1,5 @@
 import type { OnModuleInit } from '@nestjs/common';
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import {
   driverError,
@@ -7,7 +7,7 @@ import {
 } from '../../../../shared/database/database.errors.js';
 import type { Database } from '../../../../shared/database/database.js';
 import { AppError } from '../../../../shared/errors/app-error.js';
-import type { ProfileRepository } from '../../domain/display-name.js';
+import type { ProfileRepository, PublicNameRepository } from '../../domain/display-name.js';
 import type { Role } from '../../domain/role.js';
 import type { Account, ActiveUserRepository, User, UserRepository } from '../../domain/user.js';
 import { userRoles, users } from './schema.js';
@@ -35,7 +35,12 @@ export function isEmailTaken(error: unknown): boolean {
 }
 
 export class PostgresUserRepository
-  implements UserRepository, ActiveUserRepository, ProfileRepository, OnModuleInit
+  implements
+    UserRepository,
+    ActiveUserRepository,
+    PublicNameRepository,
+    ProfileRepository,
+    OnModuleInit
 {
   constructor(private readonly database: Database) {}
 
@@ -82,6 +87,25 @@ export class PostgresUserRepository
       return found.map(({ id }) => id);
     } catch (error) {
       throw translateDatabaseError(error, 'find active IAM users', UNAVAILABLE);
+    }
+  }
+
+  async findNames(ids: readonly string[], signal: AbortSignal) {
+    try {
+      return await this.database.transaction(signal, (tx) =>
+        tx
+          .select({ id: users.id, name: sql<string>`${users.displayName}` })
+          .from(users)
+          .where(
+            and(
+              inArray(users.id, [...ids]),
+              eq(users.status, 'active'),
+              isNotNull(users.displayName),
+            ),
+          ),
+      );
+    } catch (error) {
+      throw translateDatabaseError(error, 'find names of IAM users', UNAVAILABLE);
     }
   }
 

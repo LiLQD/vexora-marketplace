@@ -19,12 +19,14 @@
               "**/cart/**",
               "**/order/**",
               "**/payment/**",
+              "**/engagement/**",
               "!**/iam/index.js",
               "!**/vendor/index.js",
               "!**/catalog/index.js",
               "!**/cart/index.js",
               "!**/order/index.js",
-              "!**/payment/index.js"
+              "!**/payment/index.js",
+              "!**/engagement/index.js"
             ],
             "message": "Import another module only through its index.ts."
           }

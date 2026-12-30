@@ -293,6 +293,27 @@ export class PostgresOrderRepository implements OrderRepository, OnModuleInit {
     return this.findPlaced(and(eq(orders.id, orderId), eq(orders.buyerId, buyerId)), signal);
   }
 
+  async hasCompleted(buyerId: string, productId: string, signal: AbortSignal) {
+    return this.translated('find completed purchase', async () => {
+      const found = await this.database.transaction(signal, (tx) =>
+        tx
+          .select({ id: orders.id })
+          .from(orders)
+          .innerJoin(items, eq(items.orderId, orders.id))
+          .where(
+            and(
+              isVisible,
+              eq(orders.buyerId, buyerId),
+              eq(orders.status, 'completed'),
+              eq(items.productId, productId),
+            ),
+          )
+          .limit(1),
+      );
+      return found.length > 0;
+    });
+  }
+
   async findForShop(shopId: string, orderId: string, signal: AbortSignal) {
     const isShown = inArray(orders.status, [...SHOP_STATUSES]);
     const isOwn = and(eq(orders.id, orderId), eq(orders.shopId, shopId), isShown);

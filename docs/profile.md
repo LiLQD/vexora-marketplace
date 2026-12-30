@@ -33,7 +33,7 @@ rm cookies.txt
 
 ## Behavior
 
-- `display_name` is null until it is set. It is trimmed and holds at most 50 characters. An empty string clears it.
+- `display_name` is null until it is set. It is trimmed and holds at most 50 characters. An empty string clears it. Anyone can see it next to the user's [product reviews](product-reviews.md).
 - Requesting an email change returns 202 once the mail server accepts the message. The account keeps its old email until the token is confirmed, and the old address is told about the request.
 - Confirming needs the token and a session of the same user. It returns 200 with the user and a new session cookie. Every other session ends, a pending password reset stops working, and the old address is told.
 - An address that already has an account returns 409 `email_exists`. If someone registers it before the confirmation, the confirmation returns 409 and nothing changes.

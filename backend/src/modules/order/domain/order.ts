@@ -137,6 +137,8 @@ export interface OrderRepository {
   ): Promise<OrderSummary[]>;
   /** Leaves out unfinished orders and those of other buyers. */
   find(buyerId: string, orderId: string, signal: AbortSignal): Promise<Order | undefined>;
+  /** Whether a completed order of this buyer contains the product. */
+  hasCompleted(buyerId: string, productId: string, signal: AbortSignal): Promise<boolean>;
   /** Like list(), for the orders of a shop in one state. */
   listForShop(
     shopId: string,
