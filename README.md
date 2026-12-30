@@ -1,14 +1,24 @@
 # Vexora Marketplace
 
-Multi-vendor marketplace planned as a modular monolith with Hexagonal architecture. The backend is NestJS with strict TypeScript, PostgreSQL, and Drizzle.
+The backend of a marketplace where many sellers share one storefront, like Shopee or Lazada. People open shops, publish products, buy from each other, pay, ship, get refunds, and write reviews. It is a modular monolith with Hexagonal architecture, in NestJS with strict TypeScript, PostgreSQL, and Drizzle. There is no frontend, and the bank is simulated.
 
-The repository includes local infrastructure and a runnable HTTP API foundation. IAM registration, email verification, login, password recovery, profile and email changes, session management, admin roles, and account suspension are available through HTTP with PostgreSQL persistence and local Mailpit delivery. Users can also apply to open a shop, which admins approve or reject. Approved shops have a public page, and their owners manage products and stock. Admins manage the product categories, and anyone can browse published products. Logged-in users collect products in a cart and order them, one shop at a time. Unpaid orders can be cancelled and expire. Buyers pay through a simulated provider, and sellers pack and ship paid orders. Paid orders can be refunded until they ship. Completed orders pay the seller, who can withdraw the money to a simulated bank. Buyers review what they received, sellers reply, and admins can hide reviews.
+**Start with the [walkthrough](docs/walkthrough.md)**: one purchase from an empty database to a paid seller, in about five minutes.
+
+| Problem | How it is solved |
+| --- | --- |
+| Modules that could become services | Each has its own schema. There are no joins, foreign keys, or transactions across modules, and lint rejects imports past a module's `index.ts` ([ADR 014](docs/adr/014-module-boundaries.md)) |
+| A crash halfway through a checkout | Every step can be repeated, and a cleanup finishes or undoes the rest ([ADR 022](docs/adr/022-checkout.md)) |
+| Many buyers and the last item | Stock rows are locked in a fixed order while they are reserved, and a constraint refuses to oversell ([ADR 018](docs/adr/018-stock-reservations.md)) |
+| Money sent twice | Fixed idempotency keys, signed provider messages, and a ledger that explains every balance ([ADR 025](docs/adr/025-payments.md), [026](docs/adr/026-refunds.md), [027](docs/adr/027-seller-wallet.md)) |
+| Sessions that can be revoked at once | Opaque and stored hashed, not JWT ([ADR 008](docs/adr/008-sessions.md)) |
+| Docs that match the API | Contract tests call the running API and compare it with [OpenAPI](docs/openapi.yaml) |
 
 ## Prerequisites
 
 - Node.js 26 and pnpm
 - Docker Engine and Docker Compose with `up --wait` support
 - Make, and openssl for the tests
+- Bash, curl, and jq for the walkthrough
 - Available localhost ports 5432 (Postgres), 6379 (Redis), 1025 (Mailpit SMTP), and 8025 (Mailpit UI)
 
 ## Local setup
@@ -22,7 +32,7 @@ make migrate
 make run
 ```
 
-Postgres and Redis publish ports only on `127.0.0.1`. Images use full patch version tags. If a port is occupied, startup reports an error; free the port or explicitly edit `.env` before retrying. The example credentials are for local development only.
+Postgres and Redis publish ports only on `127.0.0.1`. Images use full patch version tags. If a port is occupied, startup reports an error. Free it, or choose another one in `.env` and change `DATABASE_URL` or `SMTP_ADDR` to match. The example credentials are for local development only.
 
 ```sh
 make check          # Format, lint, type-check, test and build
@@ -196,3 +206,7 @@ docs/                 # OpenAPI contract, feature guides, ADRs
 - Seller wallet: every balance is explained by a ledger, and many withdrawals at once cannot overdraw it.
 - Product reviews: only buyers who received a product can rate it, once each, and the average is never out of date.
 - Replies and moderation: sellers answer reviews, and an admin can hide one without its buyer getting around it. This completes the engagement module and all modules of v1.
+
+## License
+
+[MIT](LICENSE)

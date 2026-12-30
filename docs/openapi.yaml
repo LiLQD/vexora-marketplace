@@ -1,7 +1,8 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.24.0
+  version: 1.0.0
+  license: {name: MIT, identifier: MIT}
 servers:
   - url: http://127.0.0.1:8080
 paths:
