@@ -5,6 +5,7 @@ import { BrowseProducts } from './application/browse-products.js';
 import { ManageCategories } from './application/manage-categories.js';
 import { ManageProducts } from './application/manage-products.js';
 import { ProductOffers } from './application/product-offers.js';
+import { ProductShops } from './application/product-shops.js';
 import { StockReservations } from './application/stock-reservations.js';
 import { CategoryAdminController } from './delivery/http/category-admin.controller.js';
 import { CategoryController } from './delivery/http/category.controller.js';
@@ -28,7 +29,7 @@ export class CatalogModule {
         ProductController,
         PublicProductController,
       ],
-      exports: [ProductOffers, StockReservations],
+      exports: [ProductOffers, ProductShops, StockReservations],
       providers: [
         {
           provide: PostgresPublishedProductRepository,
@@ -72,6 +73,11 @@ export class CatalogModule {
           provide: PostgresProductRepository,
           useFactory: (database: Database) => new PostgresProductRepository(database),
           inject: [Database],
+        },
+        {
+          provide: ProductShops,
+          useFactory: (products: PostgresProductRepository) => new ProductShops(products),
+          inject: [PostgresProductRepository],
         },
         {
           provide: ManageProducts,

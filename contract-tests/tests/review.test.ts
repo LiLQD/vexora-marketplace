@@ -49,6 +49,11 @@ const review = (Cookie: string, id: string, body: object, headers = {}) =>
 const own = (Cookie: string, id: string) => api.call('GET', REVIEW.replace('{product_id}', id), { Cookie }, REVIEW);
 const remove = (Cookie: string, id: string, headers = {}, ip?: string) =>
   api.call('DELETE', REVIEW.replace('{product_id}', id), { Cookie, ...headers }, REVIEW, ip);
+/** Strangers see the name, but not what an admin told the buyer. */
+const publicly = ({ hidden_reason, ...review }: Record<string, unknown>, author_name: string | null) => {
+  assert.equal(hidden_reason, null);
+  return { ...review, author_name };
+};
 const browse = (id: string, query = '') => api.call('GET', REVIEWS.replace('{product_id}', id) + query, {}, REVIEWS);
 
 // Runs first: the other tests need this product.
@@ -98,7 +103,7 @@ describe('reviews', () => {
     assert.deepEqual((await browse(bag)).json, {
       average_rating: 2.5,
       review_count: 2,
-      reviews: [{ ...second, author_name: null }, { ...edited, author_name: 'An' }],
+      reviews: [publicly(second, null), publicly(edited, 'An')],
       next_cursor: null,
     });
 

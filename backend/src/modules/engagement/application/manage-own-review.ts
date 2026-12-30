@@ -2,11 +2,12 @@ import { AppError } from '../../../shared/errors/app-error.js';
 import { tidyText } from '../../../shared/text/plain-text.js';
 import { isUuid } from '../../../shared/text/uuid.js';
 import {
+  type OwnReview,
   type Purchases,
-  type Review,
   type ReviewRepository,
   reviewProblems,
 } from '../domain/review.js';
+import { reviewNotFound } from './review-not-found.js';
 
 type Input = { rating: number | undefined; text: string | undefined };
 
@@ -26,7 +27,7 @@ export class ManageOwnReview {
     productId: string,
     input: Input,
     signal: AbortSignal,
-  ): Promise<Review> {
+  ): Promise<OwnReview> {
     const { rating } = input;
     const text = tidyText(input.text ?? '');
     const problems = Object.entries(reviewProblems({ rating, text })).filter(
@@ -42,19 +43,28 @@ export class ManageOwnReview {
       const message = 'You can only review products from your completed orders';
       throw new AppError('conflict', 'product_not_received', message);
     }
-    return this.reviews.save(buyerId, productId, { rating, text }, signal);
+    const saved = await this.reviews.save(buyerId, productId, { rating, text }, signal);
+    if (saved === 'review_hidden') throw reviewHidden();
+    return saved;
   }
 
-  async find(buyerId: string, productId: string, signal: AbortSignal): Promise<Review> {
+  async find(buyerId: string, productId: string, signal: AbortSignal): Promise<OwnReview> {
     const review = isUuid(productId)
       ? await this.reviews.find(buyerId, productId, signal)
       : undefined;
-    if (!review) throw new AppError('not_found', 'review_not_found', 'Review not found');
+    if (!review) throw reviewNotFound();
     return review;
   }
 
   /** Succeeds as well when there is no review. */
   async remove(buyerId: string, productId: string, signal: AbortSignal): Promise<void> {
-    if (isUuid(productId)) await this.reviews.remove(buyerId, productId, signal);
+    if (!isUuid(productId)) return;
+    const outcome = await this.reviews.remove(buyerId, productId, signal);
+    if (outcome === 'review_hidden') throw reviewHidden();
   }
 }
+
+const reviewHidden = () => {
+  const message = 'An admin hid this review, so it cannot be changed or removed';
+  return new AppError('conflict', 'review_hidden', message);
+};

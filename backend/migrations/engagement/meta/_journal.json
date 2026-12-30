@@ -1,5 +1,14 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": [{ "idx": 0, "version": "7", "when": 1, "tag": "00001_reviews", "breakpoints": true }]
+  "entries": [
+    { "idx": 0, "version": "7", "when": 1, "tag": "00001_reviews", "breakpoints": true },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 2,
+      "tag": "00002_replies_and_moderation",
+      "breakpoints": true
+    }
+  ]
 }

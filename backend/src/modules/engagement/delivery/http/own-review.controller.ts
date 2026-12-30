@@ -4,7 +4,7 @@ import { readJsonBody } from '../../../../shared/http/json-body.js';
 import { RateLimiter } from '../../../../shared/http/rate-limiter.js';
 import { CurrentUser, SessionGuard, type User } from '../../../iam/index.js';
 import { ManageOwnReview } from '../../application/manage-own-review.js';
-import { present } from './review.presenter.js';
+import { presentOwn } from './review.presenter.js';
 
 const soon = () => AbortSignal.timeout(2_000);
 
@@ -29,12 +29,12 @@ export class OwnReviewController {
       limit: 16_384,
       expected: 'Expected one JSON object with a whole number rating and an optional text',
     });
-    return present(await this.reviews.save(user.id, productId, { rating, text }, soon()));
+    return presentOwn(await this.reviews.save(user.id, productId, { rating, text }, soon()));
   }
 
   @Get()
   async find(@CurrentUser() user: User, @Param('productId') productId: string) {
-    return present(await this.reviews.find(user.id, productId, soon()));
+    return presentOwn(await this.reviews.find(user.id, productId, soon()));
   }
 
   @Delete()

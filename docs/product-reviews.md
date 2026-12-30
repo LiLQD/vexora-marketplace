@@ -26,13 +26,13 @@ curl -i http://localhost:8080/api/v1/engagement/public/products/PRODUCT_ID/revie
 - Each buyer has one review of a product, however often they buy it. `PUT` replaces the whole review, so leaving out the text clears it.
 - Editing changes `updated_at`, but not `created_at` or the place in the list. Sending the same review again changes nothing.
 - The list shows the newest first, twenty per page. `average_rating` has one decimal and covers all reviews. It is `null` without any.
+- Each review has the seller's `reply`, or `null`. Admins can hide a review. Its buyer then sees the `hidden_reason`, but can neither edit nor remove it. See [replies and moderation](review-moderation.md).
 - `author_name` is the buyer's [display name](profile.md). It is `null` when they have none, or when their account is suspended or deactivated. The review stays.
 - The reviews of a product that is not in the [public catalog](public-catalog.md) return 404 `product_not_found`. Its buyers can still read and change their own.
 - Limit per process and address: 30 changes per minute, removals included.
 
 ## Known limits
 
-- Nobody can take down an abusive review yet. That is feature 2.
 - Removing a review and writing it again gives it a new date, which moves it to the top.
 - The catalog does not show ratings, so a client asks for them separately.
 - A seller with a second account can buy and review their own product.
