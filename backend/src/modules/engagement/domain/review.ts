@@ -6,7 +6,16 @@ export const MAX_TEXT = 1_000;
 
 /** The text is empty when the buyer only gave a rating. */
 export type ReviewContent = { rating: number; text: string };
-export type Review = ReviewContent & { id: string; createdAt: Date; updatedAt: Date };
+/** What the seller answered. The dates differ when the answer was edited. */
+export type Reply = { text: string; createdAt: Date; updatedAt: Date };
+export type Review = ReviewContent & {
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+  reply: Reply | null;
+};
+/** The buyer also sees why an admin hid the review. The reason is null while it is visible. */
+export type OwnReview = Review & { hiddenReason: string | null };
 export type AuthoredReview = Review & { buyerId: string };
 /** What strangers see. The name is null when the buyer has none or is not active. */
 export type PublicReview = Review & { authorName: string | null };
@@ -27,16 +36,24 @@ function ratingProblem(rating: number | undefined): string | undefined {
 
 /** Each buyer has at most one review of a product. An aborted signal must leave no later effect. */
 export interface ReviewRepository {
-  /** Creates the review, or replaces its content. It keeps its place in the list. */
+  /**
+   * Creates the review, or replaces its content. It keeps its place in the list, and its reply.
+   * A hidden review cannot be changed.
+   */
   save(
     buyerId: string,
     productId: string,
     content: ReviewContent,
     signal: AbortSignal,
-  ): Promise<Review>;
-  find(buyerId: string, productId: string, signal: AbortSignal): Promise<Review | undefined>;
-  /** Does nothing if there is no review. */
-  remove(buyerId: string, productId: string, signal: AbortSignal): Promise<void>;
+  ): Promise<OwnReview | 'review_hidden'>;
+  find(buyerId: string, productId: string, signal: AbortSignal): Promise<OwnReview | undefined>;
+  /** Does nothing if there is no review. A hidden one stays, or it could be posted again. */
+  remove(
+    buyerId: string,
+    productId: string,
+    signal: AbortSignal,
+  ): Promise<'removed' | 'review_hidden'>;
+  /** Counts visible reviews only, and so does the list. */
   summarize(productId: string, signal: AbortSignal): Promise<RatingSummary>;
   /** The newest first, starting behind a position. */
   list(

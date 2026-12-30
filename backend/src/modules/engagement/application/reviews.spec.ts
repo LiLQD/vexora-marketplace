@@ -8,7 +8,15 @@ const [BUYER, OTHER, PRODUCT] = ['a', 'b', 'c'].map(
   (x) => `${x.repeat(8)}-5d0f-4c57-9b1c-0a7d6a1f2b3c`,
 ) as [string, string, string];
 const at = new Date('2026-01-01T00:00:00Z');
-const REVIEW = { id: OTHER, rating: 4, text: 'Tốt', createdAt: at, updatedAt: at };
+const REVIEW = {
+  id: OTHER,
+  rating: 4,
+  text: 'Tốt',
+  createdAt: at,
+  updatedAt: at,
+  reply: null,
+  hiddenReason: null,
+};
 
 const save = vi.fn<ReviewRepository['save']>();
 const find = vi.fn<ReviewRepository['find']>();
@@ -25,7 +33,7 @@ const { signal } = new AbortController();
 beforeEach(() => {
   save.mockReset().mockResolvedValue(REVIEW);
   find.mockReset().mockResolvedValue(REVIEW);
-  remove.mockReset().mockResolvedValue();
+  remove.mockReset().mockResolvedValue('removed');
   summarize.mockReset().mockResolvedValue({ count: 2, average: 4.5 });
   list.mockReset().mockResolvedValue([]);
   include.mockReset().mockResolvedValue(true);
@@ -76,6 +84,15 @@ describe('writing a review', () => {
     }
     expect(include).toHaveBeenCalledOnce();
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('reports that a hidden review cannot change', async () => {
+    save.mockResolvedValue('review_hidden');
+    remove.mockResolvedValue('review_hidden');
+    const edit = own.save(BUYER, PRODUCT, { rating: 5, text: '' }, signal);
+    await expect(edit).rejects.toMatchObject({ kind: 'conflict', code: 'review_hidden' });
+    const removal = own.remove(BUYER, PRODUCT, signal);
+    await expect(removal).rejects.toMatchObject({ kind: 'conflict', code: 'review_hidden' });
   });
 });
 

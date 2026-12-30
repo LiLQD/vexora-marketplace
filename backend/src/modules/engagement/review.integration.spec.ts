@@ -43,15 +43,18 @@ afterAll(async () => {
 });
 
 const soon = () => AbortSignal.timeout(5_000);
-const save = (buyer: string, product: string, rating = 5, text = 'Tốt') =>
-  reviews.save(buyer, product, { rating, text }, soon());
+async function save(buyer: string, product: string, rating = 5, text = 'Tốt') {
+  const saved = await reviews.save(buyer, product, { rating, text }, soon());
+  if (saved === 'review_hidden') throw new Error('The review is hidden');
+  return saved;
+}
 const list = (product: string, limit = 100) => reviews.list(product, undefined, limit, soon());
 
 describe('the engagement schema', () => {
   it('has its own history and no foreign keys to other modules, and is required at startup', async () => {
     await migrateUp(container.getConnectionUri());
     const history = await admin.query('SELECT 1 FROM engagement.drizzle_migrations');
-    expect(history.rowCount).toBe(1);
+    expect(history.rowCount).toBe(2);
     const keys = await admin.query(
       `SELECT 1 FROM pg_constraint WHERE contype = 'f' AND connamespace = 'engagement'::regnamespace
        AND (SELECT relnamespace FROM pg_class WHERE oid = confrelid) <> connamespace`,
@@ -100,7 +103,9 @@ describe('reviews with PostgreSQL', () => {
     expect(await reviews.find(buyer, second, soon())).toBeUndefined();
     await reviews.remove(other, product, soon());
     await reviews.remove(buyer, second, soon());
-    expect(await list(product)).toEqual([{ ...saved, buyerId: buyer }]);
+    const { hiddenReason, ...visible } = saved;
+    expect(hiddenReason).toBeNull();
+    expect(await list(product)).toEqual([{ ...visible, buyerId: buyer }]);
     expect(await list(second)).toEqual([]);
     for (let attempt = 0; attempt < 2; attempt++) await reviews.remove(buyer, product, soon());
     expect(await reviews.find(buyer, product, soon())).toBeUndefined();

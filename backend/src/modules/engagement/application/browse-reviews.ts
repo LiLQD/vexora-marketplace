@@ -1,5 +1,5 @@
 import { AppError } from '../../../shared/errors/app-error.js';
-import { type Page, readCursor, toPage } from '../../../shared/paging/page.js';
+import { type Page, toPage } from '../../../shared/paging/page.js';
 import { isUuid } from '../../../shared/text/uuid.js';
 import type {
   Authors,
@@ -8,6 +8,7 @@ import type {
   RatingSummary,
   ReviewRepository,
 } from '../domain/review.js';
+import { readPosition } from './read-position.js';
 
 const PAGE_SIZE = 20;
 
@@ -25,11 +26,7 @@ export class BrowseReviews {
     cursor: string | undefined,
     signal: AbortSignal,
   ): Promise<Page<PublicReview> & { summary: RatingSummary }> {
-    const after = cursor === undefined ? undefined : readCursor(cursor);
-    if (cursor !== undefined && !after) {
-      const fields = { cursor: 'is not one that this list returned' };
-      throw new AppError('validation', 'validation_failed', 'Invalid list options', { fields });
-    }
+    const after = readPosition(cursor);
     const productId = rawProductId.toLowerCase();
     const isPublic =
       isUuid(productId) && (await this.products.findMany([productId], signal)).has(productId);
