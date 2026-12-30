@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vexora API
-  version: 0.23.0
+  version: 0.24.0
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -2120,8 +2120,9 @@ paths:
       description: >-
         Only for products from the user's completed orders. Each user has one review of
         a product, so a request can be repeated safely. Editing keeps created_at and the
-        place in the list. Requests that a browser sends for another origin are refused.
-        Thirty changes/minute/peer IP, together with removals. Maximum body 16384 bytes.
+        place in the list. A review that an admin hid cannot be edited. Requests that a
+        browser sends for another origin are refused. Thirty changes/minute/peer IP, together
+        with removals. Maximum body 16384 bytes.
       security: [{session: []}]
       parameters:
         - in: path
@@ -2146,11 +2147,11 @@ paths:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Review'}
+              schema: {$ref: '#/components/schemas/OwnReview'}
         '400': {$ref: '#/components/responses/InvalidJSON'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/CrossOrigin'}
-        '409': {$ref: '#/components/responses/ProductNotReceived'}
+        '409': {$ref: '#/components/responses/OwnReviewConflict'}
         '413': {$ref: '#/components/responses/ReviewTooLarge'}
         '415': {$ref: '#/components/responses/MediaType'}
         '422': {$ref: '#/components/responses/Validation'}
@@ -2160,7 +2161,7 @@ paths:
     get:
       operationId: viewOwnReview
       summary: The user's own review of a product
-      description: Also works while the product is not public.
+      description: Also works while the product is not public, and while an admin hides the review.
       security: [{session: []}]
       parameters:
         - in: path
@@ -2174,7 +2175,7 @@ paths:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Review'}
+              schema: {$ref: '#/components/schemas/OwnReview'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/ReviewNotFound'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -2183,8 +2184,9 @@ paths:
       operationId: removeReview
       summary: Remove the user's own review
       description: >-
-        Also succeeds when there is no review. Requests that a browser sends for another
-        origin are refused. Thirty changes/minute/peer IP, together with saving.
+        Also succeeds when there is no review. The seller's reply goes with it. A review that
+        an admin hid cannot be removed. Requests that a browser sends for another origin are
+        refused. Thirty changes/minute/peer IP, together with saving.
       security: [{session: []}]
       parameters:
         - in: path
@@ -2198,6 +2200,7 @@ paths:
             X-Request-ID: {$ref: '#/components/headers/RequestID'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/ReviewHidden'}
         '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
@@ -2207,7 +2210,8 @@ paths:
       summary: The reviews of a public product, the newest first
       description: >-
         Needs no login. At most twenty per page. The average and count cover all reviews,
-        not only this page. Products that are not public return the same 404 as unknown ones.
+        not only this page. Reviews that an admin hid are left out everywhere. Products that are
+        not public return the same 404 as unknown ones.
       security: []
       parameters:
         - in: path
@@ -2239,6 +2243,179 @@ paths:
                   next_cursor: {type: [string, 'null'], description: Null on the last page}
         '404': {$ref: '#/components/responses/PublicProductNotFound'}
         '422': {$ref: '#/components/responses/Validation'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/engagement/seller/reviews/{id}/reply:
+    put:
+      operationId: saveReviewReply
+      summary: Answer a review, or replace the answer
+      description: >-
+        Only for reviews of the products of the user's approved shop. Each review has at most
+        one reply, so a request can be repeated safely. Editing keeps created_at. Hidden reviews
+        and those of other shops return the same 404 as unknown ones. Requests that a browser
+        sends for another origin are refused. Thirty changes/minute/peer IP, together with
+        removals. Maximum body 16384 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 1000, description: Plain text with line breaks}
+      responses:
+        '200':
+          description: The saved reply
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewReply'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/ReviewNotFound'}
+        '409': {$ref: '#/components/responses/SellerShopNotApproved'}
+        '413': {$ref: '#/components/responses/ReviewTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+    delete:
+      operationId: removeReviewReply
+      summary: Remove the answer to a review
+      description: >-
+        Also succeeds when there is no reply. The same reviews can be found as when saving.
+        Requests that a browser sends for another origin are refused. Thirty
+        changes/minute/peer IP, together with saving.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Removed, or there was nothing to remove
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/ReviewNotFound'}
+        '409': {$ref: '#/components/responses/SellerShopNotApproved'}
+        '429': {$ref: '#/components/responses/Throttled'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/engagement/admin/reviews:
+    get:
+      operationId: listHiddenReviews
+      summary: The hidden reviews, the latest hidden first
+      description: Admins only. Twenty reviews per page.
+      security: [{session: []}]
+      parameters:
+        - in: query
+          name: cursor
+          description: The next_cursor of the previous page
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [reviews, next_cursor]
+                properties:
+                  reviews:
+                    type: array
+                    maxItems: 20
+                    items: {$ref: '#/components/schemas/ModeratedReview'}
+                  next_cursor: {type: [string, 'null'], description: Null on the last page}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/engagement/admin/reviews/{id}:
+    get:
+      operationId: viewModeratedReview
+      summary: One review with its moderation history
+      description: Admins only. The history has the latest fifty changes, the newest first.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The review
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModeratedReviewWithHistory'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '404': {$ref: '#/components/responses/ReviewNotFound'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+  /api/v1/engagement/admin/reviews/{id}/status:
+    put:
+      operationId: changeReviewStatus
+      summary: Hide a review, or restore a hidden one
+      description: >-
+        Admins only, and not for their own review or for reviews of their own shop. A hidden
+        review leaves the public list, the count, and the average. Its buyer sees the reason, at
+        most 500 Unicode characters, but can neither edit nor remove the review. Thirty
+        changes/minute/peer IP. Requests that a browser sends for another origin are refused.
+        Maximum body 8192 bytes.
+      security: [{session: []}]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, reason]
+              properties:
+                status: {type: string, enum: [hidden, visible]}
+                reason: {type: string, example: Contains a phone number}
+      responses:
+        '200':
+          description: The changed review
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestID'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModeratedReview'}
+        '400': {$ref: '#/components/responses/InvalidJSON'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/AdminForbidden'}
+        '404': {$ref: '#/components/responses/ReviewNotFound'}
+        '409': {$ref: '#/components/responses/ReviewStatusConflict'}
+        '413': {$ref: '#/components/responses/StatusTooLarge'}
+        '415': {$ref: '#/components/responses/MediaType'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/Throttled'}
         '500': {$ref: '#/components/responses/Internal'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
 components:
@@ -2642,20 +2819,90 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         description: {type: string, minLength: 1, maxLength: 5000}
-    Review:
+    ReviewReply:
       type: object
       additionalProperties: false
-      required: [id, rating, text, created_at, updated_at]
+      required: [text, created_at, updated_at]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 1000, description: Written by the seller; must be escaped}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time, description: Later than created_at when the reply was edited}
+    OwnReview:
+      type: object
+      additionalProperties: false
+      required: [id, rating, text, created_at, updated_at, reply, hidden_reason]
       properties:
         id: {type: string, format: uuid}
         rating: {type: integer, minimum: 1, maximum: 5}
         text: {type: string, maxLength: 1000, description: Empty when there is only a rating}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time, description: Later than created_at when the review was edited}
+        reply:
+          description: The seller's answer. Null without one
+          oneOf:
+            - {$ref: '#/components/schemas/ReviewReply'}
+            - {type: 'null'}
+        hidden_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Why an admin hid the review. Null while it is visible}
+    ModeratedReview:
+      type: object
+      additionalProperties: false
+      required: [id, rating, text, created_at, updated_at, reply, buyer_id, product_id, status, hidden_at, hidden_reason]
+      properties:
+        id: {type: string, format: uuid}
+        rating: {type: integer, minimum: 1, maximum: 5}
+        text: {type: string, maxLength: 1000, description: Empty when there is only a rating}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time, description: Later than created_at when the review was edited}
+        reply:
+          description: The seller's answer. Null without one
+          oneOf:
+            - {$ref: '#/components/schemas/ReviewReply'}
+            - {type: 'null'}
+        buyer_id: {type: string, format: uuid}
+        product_id: {type: string, format: uuid}
+        status: {type: string, enum: [hidden, visible]}
+        hidden_at: {type: [string, 'null'], format: date-time, description: Null while the review is visible}
+        hidden_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Why an admin hid the review. Null while it is visible}
+    ModeratedReviewWithHistory:
+      type: object
+      additionalProperties: false
+      required: [id, rating, text, created_at, updated_at, reply, buyer_id, product_id, status, hidden_at, hidden_reason, history]
+      properties:
+        id: {type: string, format: uuid}
+        rating: {type: integer, minimum: 1, maximum: 5}
+        text: {type: string, maxLength: 1000, description: Empty when there is only a rating}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time, description: Later than created_at when the review was edited}
+        reply:
+          description: The seller's answer. Null without one
+          oneOf:
+            - {$ref: '#/components/schemas/ReviewReply'}
+            - {type: 'null'}
+        buyer_id: {type: string, format: uuid}
+        product_id: {type: string, format: uuid}
+        status: {type: string, enum: [hidden, visible]}
+        hidden_at: {type: [string, 'null'], format: date-time, description: Null while the review is visible}
+        hidden_reason: {type: [string, 'null'], minLength: 1, maxLength: 500, description: Why an admin hid the review. Null while it is visible}
+        history:
+          type: array
+          maxItems: 50
+          items: {$ref: '#/components/schemas/ReviewStatusChange'}
+    ReviewStatusChange:
+      type: object
+      additionalProperties: false
+      required: [status, reason, actor_id, rating, text, reply, changed_at]
+      properties:
+        status: {type: string, enum: [hidden, visible]}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        actor_id: {type: string, format: uuid, description: The admin who decided}
+        rating: {type: integer, minimum: 1, maximum: 5, description: 'The rating, text, and reply as they were judged'}
+        text: {type: string, maxLength: 1000}
+        reply: {type: [string, 'null'], minLength: 1, maxLength: 1000}
+        changed_at: {type: string, format: date-time}
     PublicReview:
       type: object
       additionalProperties: false
-      required: [id, rating, text, author_name, created_at, updated_at]
+      required: [id, rating, text, author_name, created_at, updated_at, reply]
       properties:
         id: {type: string, format: uuid}
         rating: {type: integer, minimum: 1, maximum: 5}
@@ -2663,6 +2910,11 @@ components:
         author_name: {type: [string, 'null'], description: The display name. Null when the buyer has none or the account is not active}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time, description: Later than created_at when the review was edited}
+        reply:
+          description: The seller's answer. Null without one
+          oneOf:
+            - {$ref: '#/components/schemas/ReviewReply'}
+            - {type: 'null'}
     Error:
       type: object
       required: [error]
@@ -2678,15 +2930,29 @@ components:
               type: object
               additionalProperties: {type: string}
   responses:
-    ProductNotReceived:
-      description: 'product_not_received: no completed order of the user contains the product'
+    OwnReviewConflict:
+      description: 'product_not_received: no completed order of the user contains the product; or review_hidden: an admin hid the review'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ReviewHidden:
+      description: 'review_hidden: an admin hid the review'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestID'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ReviewStatusConflict:
+      description: 'own_review or own_shop: another admin has to decide; review_already_hidden: nothing to hide; or review_not_hidden: nothing to restore'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     ReviewNotFound:
-      description: 'review_not_found: the user has not reviewed the product'
+      description: 'review_not_found: no review that the user can see here'
       headers:
         X-Request-ID: {$ref: '#/components/headers/RequestID'}
       content:
