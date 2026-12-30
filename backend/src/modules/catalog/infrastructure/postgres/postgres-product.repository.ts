@@ -11,6 +11,7 @@ import type {
   ProductChanges,
   ProductDetails,
   ProductRepository,
+  ProductShopRepository,
   ProductStatus,
 } from '../../domain/product.js';
 import { categories, lockedStock, PRODUCT_CATEGORY_KEY, products, stock } from './schema.js';
@@ -47,7 +48,9 @@ const refuseCategory = (error: unknown): 'category_not_found' => {
   throw error;
 };
 
-export class PostgresProductRepository implements ProductRepository, OnModuleInit {
+export class PostgresProductRepository
+  implements ProductRepository, ProductShopRepository, OnModuleInit
+{
   constructor(private readonly database: Database) {}
 
   /** Stops startup when migrations have not been applied. */
@@ -156,6 +159,15 @@ export class PostgresProductRepository implements ProductRepository, OnModuleIni
         return findOwn(tx, shopId, productId);
       }),
     );
+  }
+
+  async findShopId(productId: string, signal: AbortSignal) {
+    return this.translated('find product shop', async () => {
+      const [found] = await this.database.transaction(signal, (tx) =>
+        tx.select({ shopId: products.shopId }).from(products).where(eq(products.id, productId)),
+      );
+      return found?.shopId;
+    });
   }
 
   private async translated<T>(operation: string, work: () => Promise<T>): Promise<T> {

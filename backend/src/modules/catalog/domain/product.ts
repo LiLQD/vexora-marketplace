@@ -95,3 +95,8 @@ export interface Sellers {
     signal: AbortSignal,
   ): Promise<{ shopId: string; approved: boolean } | undefined>;
 }
+
+export interface ProductShopRepository {
+  /** Finds products in every status. */
+  findShopId(productId: string, signal: AbortSignal): Promise<string | undefined>;
+}
