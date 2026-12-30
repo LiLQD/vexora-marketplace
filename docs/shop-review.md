@@ -22,10 +22,10 @@ Copy the shop's `id` and `version` from the answer:
 ```sh
 curl -i -b cookies.txt -X PUT http://localhost:8080/api/v1/vendor/admin/shops/SHOP_ID/review \
   -H 'Content-Type: application/json' \
-  --data '{"decision":"rejected","version":"1","reason":"Please describe what you sell"}'
+  --data '{"decision":"rejected","version":"VERSION","reason":"Please describe what you sell"}'
 ```
 
-To approve, send `"decision":"approved"` without a reason.
+To approve instead, send `"decision":"approved"` without a reason. A rejected shop has to be edited by its owner first, which also gives it a new `version`.
 
 ## Behavior
 

@@ -6,6 +6,12 @@ coverage/
 # env file
 .env
 
+# Cookie files from the guides; they hold live sessions
+/cookies.txt
+/admin.txt
+/seller.txt
+/buyer.txt
+
 # Agent files
 AGENTS.md
 HANDOFF.md

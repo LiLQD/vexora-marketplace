@@ -44,7 +44,7 @@ curl -i http://127.0.0.1:8080/api/v1/iam/email-verifications \
   --data '{"email":"buyer@example.com"}'
 ```
 
-Registration returns 201. The verification request returns 202 with:
+Registration returns 201, or 409 if you already registered this email. The verification request returns 202 with:
 
 ```json
 {"message":"If this account is eligible, a verification email will be sent"}

@@ -10,7 +10,7 @@ Run `make migrate`, then create and approve a shop as shown in [shop application
 curl -i http://localhost:8080/api/v1/vendor/shops/lua-moi-hcm
 ```
 
-As an admin who does not own the shop, with `cookies.txt`, suspend it and then restore it. `SHOP_ID` and `version` are in `GET /api/v1/vendor/admin/shops?status=suspended`.
+As an admin who does not own the shop, with `cookies.txt`, suspend it and then restore it. `SHOP_ID` is in `GET /api/v1/vendor/admin/shops?status=approved`. The answer to the suspension has the `version`.
 
 ```sh
 curl -i -b cookies.txt -X PUT http://localhost:8080/api/v1/vendor/admin/shops/SHOP_ID/status \
@@ -19,7 +19,7 @@ curl -i -b cookies.txt -X PUT http://localhost:8080/api/v1/vendor/admin/shops/SH
 
 curl -i -b cookies.txt -X PUT http://localhost:8080/api/v1/vendor/admin/shops/SHOP_ID/status \
   -H 'Content-Type: application/json' \
-  --data '{"status":"approved","reason":"Description corrected","version":"2"}'
+  --data '{"status":"approved","reason":"Description corrected","version":"VERSION"}'
 ```
 
 ## Behavior

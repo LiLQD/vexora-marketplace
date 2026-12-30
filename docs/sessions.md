@@ -17,7 +17,7 @@ unset password
 
 curl -i -b cookies.txt http://localhost:8080/api/v1/iam/me
 curl -i -b cookies.txt http://localhost:8080/api/v1/iam/me/sessions
-curl -i -b cookies.txt -X DELETE http://localhost:8080/api/v1/iam/me/sessions/SESSION_ID   # an id from the list
+curl -i -b cookies.txt -X DELETE http://localhost:8080/api/v1/iam/me/sessions/SESSION_ID   # one that is not `current`; ending that logs you out
 curl -i -b cookies.txt -X DELETE http://localhost:8080/api/v1/iam/me/sessions              # all except this one
 curl -i -b cookies.txt -X DELETE http://localhost:8080/api/v1/iam/sessions/current
 curl -i -b cookies.txt http://localhost:8080/api/v1/iam/me   # 401
