@@ -17,8 +17,9 @@ Now play the bank, in a shell with the same settings as the API. Use the `id` an
 
 ```sh
 make pay PAYMENT=PAYMENT_ID AMOUNT=150000
-make pay PAYMENT=PAYMENT_ID AMOUNT=150000 STATUS=failed
 ```
+
+Add `STATUS=failed` to make a payment fail instead. That changes nothing once it is paid. Then look at the result:
 
 ```sh
 curl -i -b cookies.txt http://localhost:8080/api/v1/payments/PAYMENT_ID

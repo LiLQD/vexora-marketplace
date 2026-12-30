@@ -2,7 +2,7 @@
 
 Feature 7 of the [approved IAM roadmap](iam-roadmap.md). See [ADR 012](adr/012-platform-roles.md) for the decisions and [OpenAPI](openapi.yaml) for the contract.
 
-There is one role, `admin`. Everyone else has an empty `roles` list. Seller roles will belong to the vendor module.
+There is one role, `admin`. Everyone else has an empty `roles` list. Selling needs no role, only an [approved shop](shop-review.md).
 
 ## Create the first admin
 

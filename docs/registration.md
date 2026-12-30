@@ -62,4 +62,4 @@ make contract-test  # the running API against docs/openapi.yaml
 
 Application tests use fake repositories. Integration tests use the real migrations and hashing with an isolated `postgres:18.1` container, never the local development database. Concurrent tests cover uniqueness and duplicate HTTP requests. Docker failures fail tests rather than skip them. GitHub Actions runs both commands on every pull request.
 
-k6 and performance measurements are deferred until all eight IAM features are complete, as approved by the owner.
+Performance has not been measured yet.

@@ -10,7 +10,7 @@ Run `make migrate`, and place an order as described in [checkout](checkout.md).
 curl -i -b cookies.txt -X POST http://localhost:8080/api/v1/orders/ORDER_ID/cancellation
 ```
 
-To see an order expire without waiting 30 minutes, change its deadline in the local database. The API cancels it within about 30 seconds and logs `Orders cleaned up`.
+To see an order expire without waiting 30 minutes, change its deadline in the local database. Open it with `docker compose --env-file .env -f deployments/docker-compose.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'`. The API cancels it within about 30 seconds and logs `Orders cleaned up`.
 
 ```sql
 UPDATE orders.orders SET expires_at = now() WHERE id = 'ORDER_ID';
